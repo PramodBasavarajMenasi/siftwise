@@ -100,7 +100,7 @@ def test_read_go_module_without_go_mod(tmp_path: Path) -> None:
 def test_python_reexports() -> None:
     assert loads_repo_config("").python_reexports == "module"
     assert loads_repo_config('[python]\nreexports = "resolve"\n').python_reexports == "resolve"
-    for bad in ('[python]\nreexports = "maybe"\n', '[python]\nother = 1\n', 'python = 1\n'):
+    for bad in ('[python]\nreexports = "maybe"\n', "[python]\nother = 1\n", "python = 1\n"):
         with pytest.raises(RepoConfigError, match=r"\[python\]"):
             loads_repo_config(bad)
 
