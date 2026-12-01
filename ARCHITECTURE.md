@@ -648,6 +648,16 @@ flowchart LR
 - **Stateless workers, append-only raw data.** All state is in Postgres; raw results are never
   changed; `test_stats` can be rebuilt from them at any time. Ingest is idempotent, and a
   concurrent duplicate upload loses a unique-index race and returns the winner's run.
+- **Retention deletes whole CI runs, outside every look-back** (`core/retention.py`,
+  `siftwise server prune`, an admin command on the database, never an API route). The cutoff
+  is each repo's newest run minus N days, N >= max(stats window, 90) + 30 (the dashboard's
+  longest fixed view and a time-saved baseline's look-back); the selector's count windows
+  (newest 500 CI runs, 500 with a known diff, 10 main runs) are always kept. A CI run goes
+  whole (attempts, variants, re-runs) with its results, changed files, outcomes, failures,
+  selections and attempt outcomes; `tests` rows stay (kept selections hold test keys without a
+  foreign key). Batches of at most 50 CI runs / ~200K results, one transaction each under the
+  repo's rollup lock; advisory lock (4, 0) keeps prunes apart. `SIFTWISE_RETENTION_DAYS` runs
+  it daily from `siftwise server start`.
 - **Deferred rollups.** A matrix leg's upload skips the rollup (`defer_rollup=true`); one repo
   rollup runs after all legs, under a per-repo advisory lock, in memory-bounded batches.
 - **Tokens checked before the body, failing closed.** Every path but `/healthz` and the API

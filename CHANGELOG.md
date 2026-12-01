@@ -7,6 +7,18 @@ All notable changes to siftwise. The format follows
 ## [Unreleased]
 
 ### Added
+- Data retention (#105): `siftwise server prune --older-than <N>d [--dry-run] [--yes]
+  [--repo R]` deletes CI runs older than N days, counted back from each repo's newest run, with
+  everything that belongs to them (results, changed files, outcomes and their failures, CI
+  selections, attempt outcomes), and expired dashboard sessions. An admin command on the
+  database (`SIFTWISE_DATABASE_URL`), like `server migrate`: no API route. N must be at least
+  max(`SIFTWISE_STATS_WINDOW_DAYS`, 90) + 30 (120 by default), and each repo's newest 500 CI
+  runs and newest 10 main runs are always kept, so selection, triage, flaky detection, the
+  stats and the dashboard's 7/30/90-day views are unchanged; with a stats window of 0 it
+  refuses. Deletes in batches, one commit each (a stopped prune resumes by running it again),
+  asks before deleting unless `--yes`, and never runs twice at once. Optional daily prune:
+  `SIFTWISE_RETENTION_DAYS` (off by default; `siftwise server start` refuses a value under the
+  minimum). Postgres doesn't give the space back to the disk on DELETE: see the README.
 - Java selection supports Kotlin (#102): `.kt` sources and tests under `src/{main,test}/kotlin`
   (and `src/*/java`), Gradle and Maven (`kotlin-maven-plugin`). Kotlin files are parsed for
   their package, imports (member imports of top-level functions and properties, aliases, star
@@ -259,6 +271,9 @@ All notable changes to siftwise. The format follows
 
 ### Fixed
 
+- The dashboard's CI page and `GET /repos/{repo}/ci?by=day|week` failed (a server error) when a run
+  was dated after the server's clock (a CI runner's clock ahead, crossing midnight UTC or a
+  week). The periods now reach the newest run's day or week; the run keeps its own time.
 - A Gradle module with an added source directory outside `sourceSets` (a Kotlin
   compilation's `defaultSourceSet.kotlin.srcDir(...)`, as moshi's `src/main/java16`) wasn't
   flagged: any `srcDir`/`srcDirs`/`setSrcDirs` now marks the module unanalysed (its changes run

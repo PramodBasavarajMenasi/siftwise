@@ -1355,6 +1355,40 @@ Through `localhost`, every query whose parameters exceed about 8 KB stalls about
 1,100-integer arrays: 48 ms against 5 ms), which hides batching gains. All numbers above are
 through `127.0.0.1`.
 
+### Pruning old data (`siftwise server prune`)
+
+Measured on 2026-12-01 (same laptop, Postgres 16 in Docker) on a scratch copy of substrate's
+history: 1,674 uploads in 798 CI runs, 6,445,493 results, 18,614 tests. Substrate's real
+history covers only 8 days (2026-10-04 to 10-11), so a 120-day prune would delete nothing:
+**in the scratch copy only, the older half of its CI runs (399, 831 uploads) was moved back
+200 days**, then the stats were rolled up again. Substrate was backfilled, so it has no CI
+selections or outcomes (their deletes are covered by the tests).
+
+- **What went** (`--older-than 120d`, cutoff 2026-06-13): 201 CI runs. The other 198 moved
+  runs stayed, though older than the cutoff: the selector's count windows (the newest 500 CI
+  runs, and the newest 500 with a known diff) reach them.
+
+  | Table | Deleted | Left |
+  |---|---|---|
+  | runs | 415 | 1,259 |
+  | test_results | 1,523,918 | 4,921,575 |
+  | changed_files | 3,032 | 19,648 |
+  | run_outcomes, run_failures, ci_selections, attempt_outcomes | 0 (none stored) | 0 |
+  | tests, test_stats | kept | 18,614 each |
+
+- **Time:** dry run 4.7 s, prune 9.7 s (8 batches of at most ~200K results, then `ANALYZE`),
+  each wall time through the CLI, including about 2.3 s of CLI start-up. A batch holds the
+  repo's rollup lock for well under a second on average (the 8 batches and `ANALYZE` took
+  about 5 s together: the prune's time minus the dry run's).
+- **`/select`** (one changed Go file, 655 of 9,168 tests selected, 20 requests after 2
+  warm-ups): median 445 ms before, 458 ms right after the prune, 442 ms after `VACUUM FULL`:
+  unchanged within noise, and the same selection. `/select` reads only the newest CI runs
+  through indexes, so old rows never cost it much.
+- **Disk:** DELETE gives nothing back (`test_results` 685 MB before and after). Plain `VACUUM`
+  (1.0 s) makes the space reusable for new uploads and trimmed `test_results` to 642 MB;
+  autovacuum does the same on its own. `VACUUM FULL` (13.4 s, an exclusive lock on each table
+  while it runs: uploads wait) rewrote it to 432 MB; the database went from 717 to 462 MB.
+
 ## Mutation-based recall
 
 Replays measure recall only on failures CI happened to record, and most recorded failures

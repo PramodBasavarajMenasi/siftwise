@@ -281,6 +281,48 @@ in place of the image name.
   checkout (`--build`), rebuild after every pull for the same reason. A few migrations need a
   step after them: see [the migration notes](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/CONTRIBUTING.md#upgrade-notes).
 
+#### Pruning old data
+
+History grows with every upload. `siftwise server prune` deletes old CI runs, with everything
+that belongs to them. It runs where the server runs and talks to the database directly
+(`SIFTWISE_DATABASE_URL`, like `siftwise server migrate`); no API token can do this.
+
+**Prune can't be undone: back up the database first** (`pg_dump`). Then look before you delete:
+
+```sh
+siftwise server prune --older-than 180d --dry-run   # counts per table, deletes nothing
+siftwise server prune --older-than 180d             # asks before deleting (--yes: doesn't)
+```
+
+In Docker: `docker compose exec api siftwise server prune --older-than 180d --dry-run`.
+
+- **What goes:** each CI run (all its attempts, matrix legs and re-runs) whose newest upload is
+  more than N days older than the repo's newest run, with its results, changed files, outcomes
+  and failure verdicts, recorded selections and attempt outcomes; and expired dashboard
+  sessions. `--repo` limits it to one repo. 180 days is a reasonable choice.
+- **What stays:** everything newer; each repo's newest 500 CI runs and newest 10 main runs,
+  however old (what selection reads); the test list and its stats; repos and tokens. The
+  minimum is `max(SIFTWISE_STATS_WINDOW_DAYS, 90) + 30` days (120 by default): selection,
+  triage, flaky detection, the stats and the dashboard's 7, 30 and 90-day views give the same
+  answers afterwards. A shorter value is refused, and with `SIFTWISE_STATS_WINDOW_DAYS=0` (all
+  history) prune refuses to run.
+- **Afterwards:** the dashboard's "all" view, `siftwise report` and the 365-day API ranges start
+  at the oldest run left (the dry run prints that date per repo). A test failing on main since
+  before the cutoff is still broken on main, but its streak then starts at the oldest kept run.
+- **Safe to stop:** it deletes in small batches, one transaction each, so uploads never wait on
+  it and a stopped prune finishes when you run it again. Two prunes never run at once.
+- **Disk space:** Postgres doesn't shrink its files on DELETE. Autovacuum (or `VACUUM`) makes
+  the space reusable for new uploads, which is usually enough. To give it back to the disk, run
+  `VACUUM FULL test_results` when nothing uploads (it locks the table while it runs), or use
+  pg_repack. On a copy of substrate's history, deleting 24% of the results freed nothing until
+  `VACUUM FULL`, which took 13 s and shrank `test_results` from 685 to 432 MB
+  ([measurements](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/docs/eval-results.md#pruning-old-data-siftwise-server-prune)).
+- **On a schedule:** set `SIFTWISE_RETENTION_DAYS=180` and `siftwise server start` (the Docker
+  image) prunes once a day, first 10 minutes after it starts, with the same minimum (a smaller
+  value stops the server from starting). With several replicas only one prunes at a time.
+  With the quickstart's compose file, add it to the `api` service's `environment:`. Started
+  another way (plain `uvicorn`), run the command from cron instead, with `--yes`.
+
 ### Tokens
 
 Every request but `/healthz` and the API docs needs `Authorization: Bearer <token>`. There
