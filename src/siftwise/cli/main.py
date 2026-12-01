@@ -1049,7 +1049,7 @@ def local_change(
             depths.update(packages[1])
     go_modules = modules if set(modules) - {""} else None
     if changed and any(p.endswith(".py") for p in changed):
-        files = python_dependents(root, changed) if py_imports else None
+        files = python_dependents(root, changed, config.python_reexports) if py_imports else None
         complete = complete and files is not None
         if py_imports:
             fields["affected_files"] = files[0] if files else {}
@@ -1601,12 +1601,13 @@ def go_dependents(
 
 
 def python_dependents(
-    root: Path, changed: list[str]
+    root: Path, changed: list[str], reexports: str = "module"
 ) -> tuple[dict[str, list[str]], dict[str, int]] | None:
     """Test files that import a changed module, and each one's import depth
-    (``PyGraph.depths``); None (fallbacks apply) if the graph fails."""
+    (``PyGraph.depths``); None (fallbacks apply) if the graph fails. ``reexports``:
+    .siftwise.toml's [python] reexports (cli/pyreexports.py)."""
     try:
-        graph = build_py_graph(root)
+        graph = build_py_graph(root, reexports)
     except (OSError, ValueError, RecursionError) as exc:
         _err(f"warning: could not build the Python import graph ({exc}); not selecting importers")
         return None

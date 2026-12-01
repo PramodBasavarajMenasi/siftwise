@@ -458,7 +458,7 @@ def test_python_importers_are_sent(api: respx.MockRouter) -> None:
 def test_python_graph_failure_sends_no_importers(
     api: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken(root: Path) -> None:
+    def broken(root: Path, reexports: str = "module") -> None:
         raise OSError("disk on fire")
 
     monkeypatch.setattr("siftwise.cli.main.build_py_graph", broken)

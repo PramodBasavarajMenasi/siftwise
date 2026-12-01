@@ -135,6 +135,17 @@ Migrations live in `src/siftwise/migrations` and ship in the wheel; see
   dependency graph, `[[depends]]` rules, nested build files (scoped to their
   directory), co-change from past failing runs, tests that failed recently on main, and
   `always_run`.
+- **Python re-exports** (`[python] reexports = "resolve"`, experimental, off by default;
+  `cli/pyreexports.py`): the graph keeps today's module edges and adds narrow ones, where an
+  import of a package links to the modules defining the names used (attribute chains,
+  aliases, chained re-exports, string-named lazy loaders). Unsure uses fall back to today's
+  edge. Hubs, modules that register at import (module-level calls of non-pure repo functions
+  or external ones, registering decorators, writes into another module's objects; not test
+  modules' decorators or own data) and what an unknown effect touches are `wide_only`: a
+  change there is traced through today's edges. A registry gets narrow edges to what was
+  registered. A changed file's linked tests are always cut to those today's edges reach, and
+  import depths stay today's, so risk order doesn't change. The server is unchanged: it gets
+  the same `affected_files`.
 - **Whole files and packages:** a changed or imported test file runs whole, and a changed Go
   package runs without `-run`, so tests added by the change run too.
 - **Several Go modules:** the CLI finds every module of the checkout (`go.mod` files, `go.work`

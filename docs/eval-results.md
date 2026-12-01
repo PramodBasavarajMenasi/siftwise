@@ -1656,6 +1656,64 @@ Checked on one change each (the import graph at its commit):
 - **mobx: one core package.** A change in `packages/mobx/src` links 61 of 84 test files (the
   React packages' tests import `mobx`).
 
+### Re-export resolution (#100)
+
+`[python] reexports = "resolve"` (`cli/pyreexports.py`) links an import of a package to the
+modules defining the names used, instead of everything its `__init__.py` imports. Checked on
+the records above without re-running a mutant (`scripts/eval/reexports_eval.py`, run
+2026-12-01): for each sampled change, the selection was recomputed both ways from the same
+history and the change's head commit, and each recorded mutant's killing tests were checked
+against the new selection. The records keep up to 20 confirmed killers per mutant, the ones
+checked before the decision settled; a caught mutant none of whose recorded killers the new
+selection runs would have been **unknown** and needed a targeted re-run. There were none.
+
+| Repo | Killed mutants still caught (95% CI) | Unknown | Median share of tests selected (selective changes) | Narrow selections (< 90% of tests) |
+|---|---|---|---|---|
+| quantumlib/Cirq | 63 of 63 (94.3-100%) | 0 | 99.5% -> 99.0% (18 changes) | 5 -> 5 |
+| RDFLib/rdflib | 26 of 26 (87.1-100%) | 0 | 96.9% -> 96.9% (10 changes) | 0 -> 0 |
+| mobxjs/mobx | unchanged: no change touched a `.py` file | - | unchanged | unchanged |
+
+Every new selection was within the old one. Cirq's 13 selections of about 99% of the suite,
+and #8373:
+
+| Change | Before | After |
+|---|---|---|
+| #8373 (no mutants; the example above) | 99.5% (41,632 of 41,843 tests, 476 files) | 98.6% (41,266, 442 files) |
+| #8284 | 99.5% | 99.5% |
+| #8417 | 99.5% | 99.5% |
+| #8396 | 99.5% (41,236, 476 files) | 98.6% (40,870, 442 files) |
+| #8298 | 99.5% (41,434, 473 files) | 98.6% (41,068, 439 files) |
+| #8300 | 99.5% (41,260, 475 files) | 98.6% (40,894, 441 files) |
+| #8351 | 99.5% | 99.5% |
+| #8288 | 99.5% | 99.5% |
+| #8187 | 99.5% | 99.5% |
+| #8237 | 99.5% | 99.5% |
+| #8192 | 99.4% | 99.4% |
+| #8210 | 99.4% | 99.4% |
+| #8233 | 99.4% | 99.4% |
+
+The narrow ones shrank a little too: #8244, #8265 and #8321 from 4.1-4.7% to 3.7-4.2%, #8388
+from 1.1% to 0.9%.
+
+**Why so little.** Resolving `import cirq` to the names a test uses works (#8373's
+`ndarrays_test.py` no longer reaches `simulator.py`), but most tests use `cirq.Circuit`,
+and `circuits/circuit.py` really imports `sim/mux.py`, which imports the simulators: at module
+granularity 442 test files depend on `simulator.py`. The earlier estimate of 24 files came
+from removing every `__init__.py` edge, which also cut tests' real uses of names like
+`cirq.Circuit`: not a bound a sound name resolution can reach. rdflib's selections are wide
+through its plugin registry's strings, which resolution leaves alone. Getting further needs
+finer than module granularity (which functions use what) or per-test coverage.
+
+**Cost.** Building Cirq's graph (1,200 files) takes about 9.6 s with `"module"` and 14.5 s
+with `"resolve"`; rdflib's 535 files about 3.0 s and 4.2-5.7 s (Windows laptop).
+
+**Found while building it** (each made `"resolve"` no narrower, never less safe, until
+fixed): treating every decorator in a test module as registration (`@pytest.mark.parametrize`,
+`@mock.patch`) put 735 of Cirq's 1,208 files on today's edges; module-level lists in test
+files counted as registration; Cirq's `ops = LazyLoader("ops", globals(), "cirq.ops")` named
+the package in a string. The registry edges briefly made three selections wider than today
+(4% -> 98%): a changed file's links are now cut to those today's edges also reach.
+
 ### Limits
 
 - Mutants are small and local (one token or one statement); real regressions can be larger,
