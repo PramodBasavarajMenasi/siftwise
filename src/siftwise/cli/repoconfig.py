@@ -75,6 +75,9 @@ class RepoConfig:
     # Globs of test data (``!`` excludes, as in [[depends]] ``on``): a change there selects
     # the tests that reference it instead of forcing the full suite (cli/fixtures.py).
     fixtures: tuple[str, ...] = ()
+    # [python] reexports: "module" (an import of a package links everything its __init__.py
+    # imports) or "resolve" (only the modules defining the names used: cli/pyreexports.py).
+    python_reexports: str = "module"
 
     def is_fixture(self, path: str) -> bool:
         return bool(self.fixtures) and DependsRule("", self.fixtures).matches_file(path)
@@ -97,7 +100,9 @@ def loads_repo_config(content: str, source: str = FILE_NAME) -> RepoConfig:
 
 
 def parse_repo_config(data: dict[str, Any], source: str = FILE_NAME) -> RepoConfig:
-    unknown = set(data) - {"depends", "always_run", "generated", "known_flaky", "fixtures"}
+    unknown = set(data) - {
+        "depends", "always_run", "generated", "known_flaky", "fixtures", "python"
+    }  # fmt: skip
     if unknown:
         raise RepoConfigError(f"{source}: unknown key(s): {', '.join(sorted(unknown))}")
 
@@ -133,8 +138,26 @@ def parse_repo_config(data: dict[str, Any], source: str = FILE_NAME) -> RepoConf
             raise RepoConfigError(f"{where}: 'on' needs at least one non-'!' glob")
         depends.append(DependsRule(tests, tuple(on)))
     return RepoConfig(
-        tuple(depends), tuple(always_run), tuple(generated), tuple(known_flaky), tuple(fixtures)
+        tuple(depends),
+        tuple(always_run),
+        tuple(generated),
+        tuple(known_flaky),
+        tuple(fixtures),
+        _python_reexports(data.get("python", {}), source),
     )
+
+
+def _python_reexports(value: object, source: str) -> str:
+    from siftwise.cli.pygraph import REEXPORT_MODES
+
+    if not isinstance(value, dict) or set(value) - {"reexports"}:
+        raise RepoConfigError(f"{source}: [python] may only set reexports")
+    mode = value.get("reexports", "module")
+    if mode not in REEXPORT_MODES:
+        raise RepoConfigError(
+            f"{source}: [python] reexports must be one of {', '.join(REEXPORT_MODES)}"
+        )
+    return str(mode)
 
 
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")

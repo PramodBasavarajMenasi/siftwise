@@ -7,6 +7,15 @@ All notable changes to siftwise. The format follows
 ## [Unreleased]
 
 ### Added
+- Experimental: `[python] reexports = "resolve"` in `.siftwise.toml` (#100; default
+  `"module"`, today's behaviour). An import of a package links only to the modules defining
+  the names a file uses, through `__init__.py` re-exports, aliases and lazy loaders, instead of
+  everything the package imports; anything it can't be sure of (star imports, `__getattr__`, a
+  computed `__all__`, a package used whole, registration at import time) keeps today's links,
+  and it never selects a test today's graph wouldn't. On the mutation eval's changes it kept
+  every killed mutant caught (Cirq 63 of 63, rdflib 26 of 26) but narrowed little (Cirq's
+  median 99.5% -> 99.0% of the tests; rdflib unchanged), at about 5 s more graph time on Cirq:
+  see docs/eval-results.md. The server is unchanged.
 - Data retention (#105): `siftwise server prune --older-than <N>d [--dry-run] [--yes]
   [--repo R]` deletes CI runs older than N days, counted back from each repo's newest run, with
   everything that belongs to them (results, changed files, outcomes and their failures, CI

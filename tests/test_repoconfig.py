@@ -6,6 +6,7 @@ from siftwise.cli.repoconfig import (
     RepoConfig,
     RepoConfigError,
     load_repo_config,
+    loads_repo_config,
     parse_repo_config,
     read_go_module,
 )
@@ -94,3 +95,28 @@ def test_read_go_module(tmp_path: Path, go_mod: str, expected: str | None) -> No
 
 def test_read_go_module_without_go_mod(tmp_path: Path) -> None:
     assert read_go_module(tmp_path) is None
+
+
+def test_python_reexports() -> None:
+    assert loads_repo_config("").python_reexports == "module"
+    assert loads_repo_config('[python]\nreexports = "resolve"\n').python_reexports == "resolve"
+    for bad in ('[python]\nreexports = "maybe"\n', "[python]\nother = 1\n", "python = 1\n"):
+        with pytest.raises(RepoConfigError, match=r"\[python\]"):
+            loads_repo_config(bad)
+
+
+def test_the_cli_builds_the_python_graph_the_config_asks_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from siftwise.cli import main as cli
+
+    modes: list[str] = []
+
+    def fake(root: Path, reexports: str = "module") -> object:
+        modes.append(reexports)
+        raise OSError("stop")
+
+    monkeypatch.setattr(cli, "build_py_graph", fake)
+    assert cli.python_dependents(tmp_path, ["a.py"], "resolve") is None
+    assert cli.python_dependents(tmp_path, ["a.py"]) is None
+    assert modes == ["resolve", "module"]

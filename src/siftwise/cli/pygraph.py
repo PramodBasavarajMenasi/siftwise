@@ -24,7 +24,7 @@ import ast
 import os
 import posixpath
 from collections import defaultdict, deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -40,9 +40,47 @@ SKIP_DIRS = frozenset(
 )  # fmt: skip
 
 
+REEXPORT_MODES = ("module", "resolve")
+
+
 @dataclass(frozen=True)
 class PyGraph:
+    """``edges``: file -> files it imports (today's module edges). With re-exports resolved
+    (``build_py_graph(reexports="resolve")``, cli/pyreexports.py) also ``narrow``: the same
+    with imports of ``__init__.py`` hubs replaced by the modules defining the names used; a
+    changed file is traced through ``narrow`` unless it's in ``wide_only``."""
+
     edges: Mapping[str, frozenset[str]]
+    narrow: Mapping[str, frozenset[str]] | None = None
+    wide_only: frozenset[str] = frozenset()
+
+    def _importers(self) -> tuple[dict[str, set[str]], dict[str, set[str]] | None]:
+        wide: dict[str, set[str]] = defaultdict(set)
+        for file, imports in self.edges.items():
+            for imported in imports:
+                wide[imported].add(file)
+        if self.narrow is None:
+            return wide, None
+        narrow: dict[str, set[str]] = defaultdict(set)
+        for file, imports in self.narrow.items():
+            for imported in imports:
+                narrow[imported].add(file)
+        return wide, narrow
+
+    def _distances(
+        self, changed_files: Iterable[str], wide_only: bool = False
+    ) -> dict[str, dict[str, int]]:
+        """Changed module -> {file that imports it, directly or not: distance}."""
+        wide, narrow = self._importers()
+        out: dict[str, dict[str, int]] = {}
+        for changed in sorted({p for p in changed_files if p in self.edges}):
+            distance = _reverse_bfs(changed, wide)
+            if not (wide_only or narrow is None or changed in self.wide_only):
+                # Never more than today: the registry edges can reach files today's can't.
+                reached = _reverse_bfs(changed, narrow)
+                distance = {f: d for f, d in distance.items() if f in reached}
+            out[changed] = distance
+        return out
 
     def import_chain(self, test_file: str, targets: set[str]) -> list[str] | None:
         """Shortest import chain from ``test_file`` (plus its conftests) to any target."""
@@ -68,20 +106,9 @@ class PyGraph:
         """Test file -> the changed modules it imports (itself excluded), for every test file
         that imports one: directly, transitively, through a parent package's ``__init__.py``
         or through a ``conftest.py`` pytest loads for it."""
-        importers: dict[str, set[str]] = defaultdict(set)
-        for file, imports in self.edges.items():
-            for imported in imports:
-                importers[imported].add(file)
         reached_by: dict[str, set[str]] = defaultdict(set)  # file -> changed modules it reaches
-        for changed in sorted({p for p in changed_files if p in self.edges}):
-            seen = {changed}
-            queue = deque(seen)
-            while queue:
-                for importer in importers.get(queue.popleft(), ()):
-                    if importer not in seen:
-                        seen.add(importer)
-                        queue.append(importer)
-            for file in seen:
+        for changed, distance in self._distances(changed_files).items():
+            for file in distance:
                 reached_by[file].add(changed)
         affected = {}
         for file in sorted(self.edges):
@@ -100,21 +127,11 @@ class PyGraph:
         itself (1 = it imports one: by name, or as a parent package's ``__init__.py``), for
         the test files ``affected`` returns. A ``conftest.py`` pytest loads for the test is one
         hop: a changed conftest is depth 1, a module it imports depth 2."""
-        importers: dict[str, set[str]] = defaultdict(set)
-        for file, imports in self.edges.items():
-            for imported in imports:
-                importers[imported].add(file)
-        # file -> [(distance, changed module)], over every changed module (reverse BFS each)
+        # file -> [(distance, changed module)], over every changed module (reverse BFS each).
+        # Always today's edges: the narrow graph drops test files, never reorders the rest.
+        affected = set(self.affected(changed_files)) if self.narrow is not None else None
         reach: dict[str, list[tuple[int, str]]] = defaultdict(list)
-        for changed in sorted({p for p in changed_files if p in self.edges}):
-            distance = {changed: 0}
-            queue = deque([changed])
-            while queue:
-                current = queue.popleft()
-                for importer in importers.get(current, ()):
-                    if importer not in distance:
-                        distance[importer] = distance[current] + 1
-                        queue.append(importer)
+        for changed, distance in self._distances(changed_files, wide_only=True).items():
             for file, d in distance.items():
                 reach[file].append((d, changed))
         depths: dict[str, int] = {}
@@ -124,16 +141,37 @@ class PyGraph:
             found = [d for d, changed in reach.get(file, ()) if changed != file]
             for conftest in conftests_for(file, self.edges):
                 found += [d + 1 for d, changed in reach.get(conftest, ()) if changed != file]
-            if found:
+            if found and (affected is None or file in affected):
                 depths[file] = min(found)
         return depths
 
     def to_json(self) -> dict[str, Any]:
-        return {"edges": {f: sorted(e) for f, e in self.edges.items()}}
+        data: dict[str, Any] = {"edges": {f: sorted(e) for f, e in self.edges.items()}}
+        if self.narrow is not None:
+            data["narrow"] = {f: sorted(e) for f, e in self.narrow.items()}
+            data["wide_only"] = sorted(self.wide_only)
+        return data
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> PyGraph:
-        return cls({f: frozenset(e) for f, e in data["edges"].items()})
+        narrow = data.get("narrow")
+        return cls(
+            {f: frozenset(e) for f, e in data["edges"].items()},
+            None if narrow is None else {f: frozenset(e) for f, e in narrow.items()},
+            frozenset(data.get("wide_only", ())),
+        )
+
+
+def _reverse_bfs(start: str, importers: Mapping[str, set[str]]) -> dict[str, int]:
+    distance = {start: 0}
+    queue = deque([start])
+    while queue:
+        current = queue.popleft()
+        for importer in importers.get(current, ()):
+            if importer not in distance:
+                distance[importer] = distance[current] + 1
+                queue.append(importer)
+    return distance
 
 
 def conftests_for(test_file: str, edges: Mapping[str, Any]) -> list[str]:
@@ -184,7 +222,11 @@ def _python_files(root: Path) -> tuple[list[str], list[str]]:
     return sorted(files), sorted(package_roots)
 
 
-def build_py_graph(root: Path) -> PyGraph:
+def build_py_graph(root: Path, reexports: str = "module") -> PyGraph:
+    """The checkout's import graph. ``reexports="resolve"`` adds the narrow edges through
+    ``__init__.py`` re-export hubs (cli/pyreexports.py)."""
+    if reexports not in REEXPORT_MODES:
+        raise ValueError(f"reexports must be one of {', '.join(REEXPORT_MODES)}")
     files, package_roots = _python_files(root)
 
     modules: dict[str, set[str]] = defaultdict(set)  # dotted module name -> files
@@ -193,12 +235,15 @@ def build_py_graph(root: Path) -> PyGraph:
             modules[name].add(file)
 
     edges: dict[str, frozenset[str]] = {}
+    trees: dict[str, ast.Module | None] = {}
     for file in files:
         try:
             tree = ast.parse((root / file).read_bytes(), filename=file)
         except (SyntaxError, ValueError, RecursionError, OSError):
             edges[file] = frozenset()  # unreadable or unparsable: no edges
+            trees[file] = None
             continue
+        trees[file] = tree
         targets: set[str] = set()
         package = _package_of(file)
         for node in ast.walk(tree):
@@ -225,7 +270,19 @@ def build_py_graph(root: Path) -> PyGraph:
                 targets.update(modules[node.value])
         targets.discard(file)
         edges[file] = frozenset(targets)
-    return PyGraph(edges)
+    if reexports == "module":
+        return PyGraph(edges)
+    from siftwise.cli.pyreexports import Resolver, narrow_graph
+
+    resolver = Resolver(modules, trees, edges, absolute_for, lambda name: _resolve(name, modules))
+    narrow, wide_only = narrow_graph(resolver)
+    return PyGraph(edges, narrow, wide_only)
+
+
+def absolute_for(file: str) -> Callable[[str | None, int], str | None]:
+    """``(module, level) -> absolute module`` for the imports of ``file``."""
+    package = _package_of(file)
+    return lambda module, level: _absolute(module, level, package)
 
 
 def _module_names(file: str, package_roots: Iterable[str] = ()) -> Iterable[str]:

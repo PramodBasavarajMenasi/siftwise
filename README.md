@@ -1380,6 +1380,9 @@ known_flaky = ["tests/test_net.py",       # triage: unlinked failures are flaky
                { test = "tests/test_db.py::test_pool", until = "2026-12-31" }]  # expires
 fixtures = ["tests/fixtures/**"]          # test data: its build files don't force the full suite
 
+[python]
+reexports = "module"                      # or "resolve" (experimental): see below
+
 [[depends]]                               # dependencies no import graph can see
 tests = "test/cli/**"                     # test file paths, or <Go package dir>/<TestName>
 on = ["**/*.go", "!**/*_test.go"]         # ! excludes
@@ -1418,6 +1421,20 @@ on = ["**/*.go", "!**/*_test.go"]         # ! excludes
     package of the root JS workspace, a `.go` file of a Go module that isn't the fixture's own)
     is handled as before. So is everything when the server is older than 0.4 (it drops the
     field and runs the full suite).
+- **`[python] reexports`** (experimental, default `"module"`): how an import of a package
+  links. `"module"` links everything its `__init__.py` imports, so `import cirq` reaches all of
+  Cirq. `"resolve"` links only the modules that define the names a file uses (`cirq.X`,
+  `from cirq import X`, `cirq.sim.X`, aliases, chained re-exports, lazy loaders that name a
+  module). It falls back to `"module"`'s edge whenever it can't be sure: a star import, a
+  module-level `__getattr__`, a computed `__all__`, a name it can't find, a package object
+  used whole (`getattr(cirq, name)`, passed as a value), a string naming the package. A
+  change to an `__init__.py`, or to a module that registers something at import time (a call
+  like `register(X)` at module level, a registering decorator, a write into another module's
+  dict or list), keeps today's links, and a registry's users still reach what was registered.
+  It never selects a test `"module"` wouldn't. Measured on the mutation eval's changes, it
+  kept every mutant caught but narrowed little: Cirq's wide selections from 99.5% to 98.6% of
+  the tests at best, rdflib's not at all (its plugin registry is the hub), at about 5 s more
+  graph time on Cirq ([results](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/docs/eval-results.md#re-export-resolution-100)).
 
 | Variable | Used by | Default |
 |---|---|---|

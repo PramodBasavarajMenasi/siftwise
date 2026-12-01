@@ -788,14 +788,20 @@ class Prepared:
 
 
 def prepare(
-    session: Any, index: HistoryIndex, change: Change, src: Path, config: SelectorConfig
+    session: Any,
+    index: HistoryIndex,
+    change: Change,
+    src: Path,
+    config: SelectorConfig,
+    reexports: str = "module",
 ) -> Prepared:
     """The selection ``siftwise select`` would have made for the change, from history before
-    its head commit: the same inputs as ``run_eval.evaluate``'s Python branch."""
+    its head commit: the same inputs as ``run_eval.evaluate``'s Python branch. ``reexports``:
+    .siftwise.toml's [python] reexports (scripts/eval/reexports_eval.py compares the two)."""
     target = change.target
     history = index.history_before(target, config)
     changed = list(target.changed_files or ())
-    graph = build_py_graph(src)
+    graph = build_py_graph(src, reexports)
     affected_files = graph.affected(changed)
     depths = graph.depths(changed)
     deleted = tuple(sorted(p for p in changed if not (src / p).exists()))
