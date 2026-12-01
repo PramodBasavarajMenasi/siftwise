@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 50 * 1024 * 1024
     # test_stats are computed over this many days up to a repo's newest run (0 = all history).
     stats_window_days: int = Field(default=90, ge=0)
+    # Prune runs older than this many days once a day (`siftwise server start`; unset = never).
+    # The same minimum as `siftwise server prune` (core/retention.py).
+    retention_days: int | None = Field(default=None, ge=1)
     # The read-only dashboard at /ui (README "Dashboard"): off unless set. Its routes aren't
     # mounted when off.
     dashboard: bool = False

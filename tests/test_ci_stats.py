@@ -28,6 +28,7 @@ from siftwise.core.ci_stats import (
     baseline,
     ci_stats,
     ci_stats_by_branch,
+    ci_stats_periods,
     full_suite_legs,
     leg_baselines,
     saving,
@@ -453,3 +454,55 @@ def test_the_dashboard_the_api_and_the_report_give_the_same_numbers(
         "Recall comes only from shadow runs" in report
         and "Recall comes only from shadow runs" in text
     )
+
+
+# --- a run dated after now (a CI runner's clock ahead) -------------------------------------------
+
+# Sunday 2026-10-04 23:58 UTC (T0 is Thursday 10-01 00:00): 5 minutes later is a new day and a
+# new week (Monday 00:00 UTC).
+SUNDAY_NIGHT = at(3 * 24 + 23 + 58 / 60)
+AHEAD_HOURS = 3 * 24 + 23 + 58 / 60 + 5 / 60
+
+
+def at_sunday_night(session: Session, repo: str, days: int | None, by: Any,
+                    branch: Any = "all", now: Any = None) -> Any:  # fmt: skip
+    return ci_stats_periods(session, repo, days, by, branch, SUNDAY_NIGHT)
+
+
+@pytest.mark.parametrize("by", ["day", "week"])
+def test_a_run_dated_after_now_counts_in_its_own_period(db_session: Session, by: Any) -> None:
+    run(db_session, "earlier", hour=24)
+    run(db_session, "ahead", hour=AHEAD_HOURS)  # 5 minutes after "now"
+
+    for days in (None, 30):
+        found = ci_stats_periods(db_session, REPO, days, by, "all", SUNDAY_NIGHT)
+        assert found is not None
+        last = found.periods[-1]
+        assert (last.since, last.runs) == (at(4 * 24), 1)  # Monday: its own day and week
+        assert last.until == at(AHEAD_HOURS)
+        assert found.total.runs == 2 == sum(p.runs for p in found.periods)
+        assert found.total.until == at(AHEAD_HOURS)
+
+
+@pytest.mark.parametrize("by", ["day", "week"])
+def test_the_api_and_the_dashboard_with_a_run_dated_after_now(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch, by: str
+) -> None:
+    from siftwise.api.dashboard import pages
+    from siftwise.api.routes import ci as ci_route
+
+    monkeypatch.setattr(ci_route, "ci_stats_periods", at_sunday_night)
+    monkeypatch.setattr(pages, "ci_stats_periods", at_sunday_night)
+    run(db_session, "earlier", hour=24)
+    run(db_session, "ahead", hour=AHEAD_HOURS)
+
+    response = client.get(f"/repos/{REPO}/ci", params={"days": 30, "by": by}, headers=AUTH)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["runs"] == 2
+    assert [p["runs"] for p in body["periods"]][-1] == 1
+    signed_in(client, ADMIN)
+    for days in ("all", "30"):
+        page = client.get(f"/ui/repos/{REPO}/-/ci", params={"days": days, "by": by})
+        assert page.status_code == 200, page.text[:500]

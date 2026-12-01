@@ -349,16 +349,19 @@ def ci_stats_periods(
     since = None if days is None else now - timedelta(days=days)
     attempts = [a for a in _attempts(session, repo_id, since) if _on_branch(a, branch)]
     first = since if since is not None else min((a.at for a in attempts), default=now)
+    # A run dated after now (a CI runner's clock ahead of the server's) keeps its own time:
+    # the periods reach its day or week, rather than moving it into the current one.
+    end = max([now, *(a.at for a in attempts)])
     step = timedelta(days=1 if by == "day" else 7)
     starts: list[datetime] = []
     start = period_start(first, by)
-    while start <= now:
+    while start <= end:
         starts.append(start)
         start += step
     if by == "day" and len(starts) > MAX_DAY_PERIODS:
         raise TooManyPeriods(f"{len(starts)} days: at most {MAX_DAY_PERIODS} by day; use by week")
-    total = CiStats(days, branch, first, now)
-    periods = {s: CiStats(1 if by == "day" else 7, branch, s, min(s + step, now)) for s in starts}
+    total = CiStats(days, branch, first, end)
+    periods = {s: CiStats(1 if by == "day" else 7, branch, s, min(s + step, end)) for s in starts}
     _compute(session, repo_id, attempts,
              lambda a: [total, periods[period_start(a.at, by)]])  # fmt: skip
     return CiPeriods(by, total, list(periods.values()))
