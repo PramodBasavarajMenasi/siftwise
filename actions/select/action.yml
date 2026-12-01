@@ -70,11 +70,13 @@ inputs:
     default: ""
   variant:
     description: >-
-      Matrix leg, the same value as actions/record's variant. Sizes the estimated test time
-      and a time budget with this leg's own tests and durations (once the server has stats
-      for that variant), and in shadow runs stores each leg's selection for its own variant
-      (legs can differ, e.g. Go graphs per OS). Never changes which tests are selected.
-      Empty: every variant's tests together, and one selection for every leg of the run.
+      Matrix leg, the same value as actions/record's variant. Records this leg's selection
+      under its own variant (in shadow runs too; legs can differ, e.g. Go graphs per OS), and
+      sizes the estimated test time and a time budget with this leg's own tests and durations
+      (once the server has stats for that variant). Without a budget it doesn't change which
+      tests are selected; with one, the budget is packed by this variant's durations, so the
+      leg may fit more or fewer tests.
+      Empty: one selection for every leg of the run, and every variant's tests together.
     required: false
     default: ""
 outputs:

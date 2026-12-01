@@ -316,6 +316,14 @@ All notable changes to siftwise. The format follows
   now part of the SQL.
 
 ### Documented
+- A complete CI matrix example with `variant`
+  ([#92](https://github.com/PramodBasavarajMenasi/siftwise/issues/92)): the README's GitHub
+  Actions matrix sets `variant` on `select` too (the same value as `record`'s; example from
+  @cisheengai's [#93](https://github.com/PramodBasavarajMenasi/siftwise/pull/93)),
+  says what it changes since 0.4 (a recorded selection per leg, the leg's own estimate and
+  budget, time saved per variant) and what it costs in storage, and adds the GitLab template's
+  matrix, whose select job runs once per pipeline. `actions/select`'s `variant` description
+  now says it records the leg's selection in every run, not only shadow runs.
 - Plugins named by strings in a registry (rdflib's `plugin.py`) keep linking to every test
   that reaches the registry: formats are chosen at run time, so it can't be narrowed safely;
   analysis in docs/eval-results.md
