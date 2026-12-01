@@ -1714,6 +1714,47 @@ files counted as registration; Cirq's `ops = LazyLoader("ops", globals(), "cirq.
 the package in a string. The registry edges briefly made three selections wider than today
 (4% -> 98%): a changed file's links are now cut to those today's edges also reach.
 
+### String-named plugins (#101): not narrowed
+
+rdflib's `plugin.py` registers each plugin by strings, `register("patch", Serializer,
+"rdflib.plugins.serializers.patch", "PatchSerializer")`, and the Python graph links a string
+that names a repo module to that module. So every test that reaches `plugin.py` (nearly all)
+depends on every plugin: #3501's change to `serializers/patch.py` selected 323 test files
+(39,414 of 40,145 tests). #101 asked whether to link a plugin only to the tests that use it
+(its name as a literal, e.g. `format="patch"`), keeping today's links for every implicit use.
+It was analysed, not built: the plugins are picked at run time, so almost nothing could
+narrow.
+
+- **Parsers:** `Graph.parse` takes the format from the input's content type, then guesses it
+  from the file suffix, then defaults to `"turtle"`. The content type comes from the data, so
+  any parser can be picked for any test that parses: no parser change can narrow.
+- **Default and guessable serializers:** `"turtle"` is `Graph.serialize`'s default, and
+  `"nt"` (with the other suffix formats) is a literal in `util.py`, which every test reaches:
+  their tests stay linked.
+- **The 12 recorded rdflib changes** (the mutation eval's sample):
+
+  | Change | Plugin files changed | Could narrow? |
+  |---|---|---|
+  | #3506, #3497 | `parsers/notation3.py` (Turtle/N3 parsers) | no: parser |
+  | #3495 | `parsers/jsonld.py` | no: parser |
+  | #3523 | 24 registered plugins (parsers, serializers, stores, SPARQL) among 152 files | no: parsers and the default store, plus core files |
+  | #3504 | `serializers/turtle.py`, `serializers/longturtle.py` | no: turtle is the default |
+  | #3431 | `serializers/nt.py`, `serializers/nquads.py` | no: `"nt"` is in `util.py` |
+  | #3501 | `serializers/patch.py` | the one candidate |
+  | #3477, #3478, #3500, #3505, #3484 | no registered plugin module (graph, xsd_datetime, namespace, container, inference, ...) | not affected |
+
+- **#3501, a rough upper bound, not measured:** of rdflib's 371 test `.py` files, about 23
+  call `serialize` with a computed or missing format, 25 pass a computed `format=`, and 6
+  list the registered plugins; `test/utils/__init__.py` lists them too and 77 test files
+  import `test.utils`. Those would keep the link, so at most about 250 of the 323 files could
+  have dropped `patch.py`.
+- **Why it wasn't built:** at best one change in 12 narrows, and the median share of tests
+  selected stays at 96.9%. A sound version needs dataflow through the lookup functions
+  (`plugin.get(format, Serializer)`) and their callers, by kind, plus fallbacks for computed
+  names, enumeration and helpers that pick formats: a lot of code and risk for one change.
+  String-named plugins keep their wide links (a documented limit). As with #100, going
+  further needs per-test coverage rather than a finer static graph.
+
 ### Limits
 
 - Mutants are small and local (one token or one statement); real regressions can be larger,
