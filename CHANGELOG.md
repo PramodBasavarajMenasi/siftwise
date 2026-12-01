@@ -315,6 +315,12 @@ All notable changes to siftwise. The format follows
   `shadow_stored: false` (`storage_error`) on that API worker until it restarted. The `''` is
   now part of the SQL.
 
+### Documented
+- Plugins named by strings in a registry (rdflib's `plugin.py`) keep linking to every test
+  that reaches the registry: formats are chosen at run time, so it can't be narrowed safely;
+  analysis in docs/eval-results.md
+  ([#101](https://github.com/PramodBasavarajMenasi/siftwise/issues/101)).
+
 ## [0.3.0] - 2026-11-10
 
 Risk order and time budgets for selected tests, Jest and Java (Maven and Gradle) selection,
