@@ -22,13 +22,16 @@ deletes the volume).
 
 ``--port N`` is for local runs where port 8000 is taken: the server publishes on N
 (``SIFTWISE_PORT``), the CLI calls it (``SIFTWISE_SERVER``) and the blocks' ``localhost:8000``
-becomes ``localhost:N``. CI never uses it. ``--bash``: on Windows, Git Bash's bash.exe
-(``bash`` there may resolve to WSL's).
+becomes ``localhost:N``. CI never uses it. ``--bash``: the bash to use. On Windows the
+default is Git Bash's bash.exe when it can be found (``bash`` there often resolves to WSL's,
+which neither sees Windows paths nor gets this environment), and the script's path is passed
+with forward slashes (``C:/...``): bash drops backslashes.
 """
 
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,7 +49,7 @@ ISOLATED = {
 # Default runs: the README's published install -> this checkout's code.
 FROM_CHECKOUT = {
     "docker compose up -d --wait": "docker compose up -d --build --wait",
-    "uv tool install siftwise ": "uv tool install . ",
+    "uv tool install --upgrade siftwise ": "uv tool install --upgrade . ",
 }
 # The local build's name, so it never replaces the published image's tag (docker-compose.yml).
 CHECKOUT_IMAGE = "siftwise-quickstart:checkout"
@@ -105,6 +108,25 @@ def script(found: list[str], port: int | None) -> str:
     return "".join(parts)
 
 
+def default_bash(windows: bool = os.name == "nt") -> str:
+    """``bash`` on Linux/macOS; on Windows Git Bash's bash.exe if found, else ``bash``."""
+    if not windows:
+        return "bash"
+    candidates = []
+    git = shutil.which("git")
+    if git:  # <Git>\cmd\git.exe or <Git>\bin\git.exe
+        candidates.append(Path(git).parent.parent / "bin" / "bash.exe")
+    for base in (os.environ.get("PROGRAMFILES"), os.environ.get("PROGRAMW6432")):
+        if base:
+            candidates.append(Path(base) / "Git" / "bin" / "bash.exe")
+    return next((str(path) for path in candidates if path.is_file()), "bash")
+
+
+def bash_path(name: str) -> str:
+    """A script path bash accepts: forward slashes (``C:\\a\\b.sh`` -> ``C:/a/b.sh``)."""
+    return name.replace("\\", "/")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
@@ -114,7 +136,11 @@ def main() -> None:
     )
     parser.add_argument("--port", type=int, help="publish the server on this port, not 8000")
     parser.add_argument("--keep", action="store_true", help="leave the server running")
-    parser.add_argument("--bash", default="bash", help="the bash to run the blocks with")
+    parser.add_argument(
+        "--bash",
+        default=default_bash(),
+        help="the bash to run the blocks with (default on Windows: Git Bash's, if found)",
+    )
     args = parser.parse_args()
 
     found = blocks((ROOT / "README.md").read_text(encoding="utf-8"))
@@ -132,7 +158,7 @@ def main() -> None:
     started = time.monotonic()
     returncode = 1
     try:
-        returncode = subprocess.run([args.bash, file.name], cwd=ROOT, env=env).returncode
+        returncode = subprocess.run([args.bash, bash_path(file.name)], cwd=ROOT, env=env).returncode
     finally:
         Path(file.name).unlink()
         compose = ["docker", "compose"]

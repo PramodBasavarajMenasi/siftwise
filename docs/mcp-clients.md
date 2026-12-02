@@ -25,8 +25,8 @@ failed with "The caller does not have permission", unrelated to siftwise), and m
 
 ## What every client needs
 
-**The command:** `siftwise mcp`, from `uv tool install 'siftwise[mcp]'` (or
-`pip install 'siftwise[mcp]'`). Clients start it without a shell, so `siftwise` must be on the
+**The command:** `siftwise mcp`, from `uv tool install --upgrade 'siftwise[mcp]'` (or
+`pip install -U 'siftwise[mcp]'`). Clients start it without a shell, so `siftwise` must be on the
 PATH the client sees, or give the full path from `uv tool dir --bin`.
 
 **The environment.** Set these in the client's config, not only in your shell. The official

@@ -126,10 +126,10 @@ python scripts/run_quickstart.py --port 8001  # locally, when port 8000 is taken
 python scripts/run_quickstart.py --published  # the blocks as written: the released image + PyPI
 ```
 
-- The README installs the release: the published image and `uv tool install siftwise`. By
+- The README installs the release: the published image and `uv tool install --upgrade siftwise`. By
   default the script tests the checkout instead, with two exact rewrites: `docker compose up
   -d --wait` gets `--build` (the image is tagged `siftwise-quickstart:checkout`) and the CLI is
-  installed with `uv tool install .`. If the README stops matching either, the script stops.
+  installed with `uv tool install --upgrade .`. If the README stops matching either, the script stops.
 - It always runs as its own compose project (`siftwise-quickstart`) with its own volume, and
   ends with `docker compose down -v`, so it never touches your dev stack's data.
 - It installs the CLI as a uv tool: run it with `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` pointing
