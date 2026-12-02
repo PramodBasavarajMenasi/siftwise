@@ -6,239 +6,13 @@ All notable changes to siftwise. The format follows
 
 ## [Unreleased]
 
-### Added
-- Experimental: `[python] reexports = "resolve"` in `.siftwise.toml` (#100; default
-  `"module"`, today's behaviour). An import of a package links only to the modules defining
-  the names a file uses, through `__init__.py` re-exports, aliases and lazy loaders, instead of
-  everything the package imports; anything it can't be sure of (star imports, `__getattr__`, a
-  computed `__all__`, a package used whole, registration at import time) keeps today's links,
-  and it never selects a test today's graph wouldn't. On the mutation eval's changes it kept
-  every killed mutant caught (Cirq 63 of 63, rdflib 26 of 26) but narrowed little (Cirq's
-  median 99.5% -> 99.0% of the tests; rdflib unchanged), at about 5 s more graph time on Cirq:
-  see docs/eval-results.md. The server is unchanged.
-- Data retention (#105): `siftwise server prune --older-than <N>d [--dry-run] [--yes]
-  [--repo R]` deletes CI runs older than N days, counted back from each repo's newest run, with
-  everything that belongs to them (results, changed files, outcomes and their failures, CI
-  selections, attempt outcomes), and expired dashboard sessions. An admin command on the
-  database (`SIFTWISE_DATABASE_URL`), like `server migrate`: no API route. N must be at least
-  max(`SIFTWISE_STATS_WINDOW_DAYS`, 90) + 30 (120 by default), and each repo's newest 500 CI
-  runs and newest 10 main runs are always kept, so selection, triage, flaky detection, the
-  stats and the dashboard's 7/30/90-day views are unchanged; with a stats window of 0 it
-  refuses. Deletes in batches, one commit each (a stopped prune resumes by running it again),
-  asks before deleting unless `--yes`, and never runs twice at once. Optional daily prune:
-  `SIFTWISE_RETENTION_DAYS` (off by default; `siftwise server start` refuses a value under the
-  minimum). Postgres doesn't give the space back to the disk on DELETE: see the README.
-- Java selection supports Kotlin (#102): `.kt` sources and tests under `src/{main,test}/kotlin`
-  (and `src/*/java`), Gradle and Maven (`kotlin-maven-plugin`). Kotlin files are parsed for
-  their package, imports (member imports of top-level functions and properties, aliases, star
-  imports), declared types (several per file) and top-level members, which Java sees as
-  `FileNameKt` or `@file:JvmName`; links go both ways in mixed Java/Kotlin projects. Kotlin test
-  classes come from the sources (a file may hold several, under any name), so history,
-  selection, the Gradle `--tests` / Maven `-Dtest` commands and `rerun-unknown` (backtick names
-  like ``fun `adds two`()``) name the right classes. `/select`'s `java` gains `kotlin_files` and
-  `unparsed` (sent only when non-empty; an older server drops `java` and runs the full suite, as
-  it did for any Kotlin change). Still the full suite, with the reason: Groovy and Scala,
-  Kotlin Multiplatform, kapt/KSP modules, Kotlin scripts that aren't build files, a Kotlin file
-  siftwise can't parse, a deleted Kotlin main file. `untested_changes` checks `.kt` files like
-  any other source, and suggests `XTest.kt` under `src/test/kotlin`.
-- Gradle builds with convention plugins in a plugin-only included build
-  (`includeBuild("build-logic")`) are read, for Java and Kotlin alike. Before, any
-  `includeBuild` made the build unreadable (every change: the full suite). Accepted only when
-  it supplies plugins: inside `pluginManagement { }`, or a build whose projects all develop
-  plugins (`kotlin-dsl`, `java-gradle-plugin`); a literal path in the checkout, no
-  configuration block (dependency substitution), not one of the build's own projects. Anything
-  else stays unreadable. A change to any file in it (or in `buildSrc`) runs the full suite, as a
-  build file does: `/select`'s `java` gains `build_logic` (sent only when non-empty).
+## [0.4.0] - 2026-12-02
 
-- MCP tool `untested_changes` ([#103](https://github.com/PramodBasavarajMenasi/siftwise/issues/103)):
-  before finishing a change, the agent gets the changed source files with no linked test,
-  each with the nearest existing test file to extend (or none), a count of linked tests for
-  every other changed file, and the files it doesn't check (docs, build and config files,
-  test data, generated files, deleted files, unsupported languages) with
-  the reason. "Linked" is exactly what selection uses (path mapping, the import graphs,
-  `[[depends]]`, fixture references), not line coverage: the same `_select` runs with a sink
-  that records each file's tests, and `select_tests` never uses it (380 selections from the
-  selector's test files compared equal with and without it). Server side: `POST /links`
-  (read scope). An older server without it gets a "too old" message, nothing else changes.
-
-- `/select` estimates a CI leg and packs its time budget with that leg's own variant
-  ([#104](https://github.com/PramodBasavarajMenasi/siftwise/issues/104)). With `ci.variant`
-  or `shadow.variant` (the Action's and GitLab's select step send the `variant` input), the
-  full-suite estimate (`estimated_ms.total`) counts only the known tests seen on that variant
-  within the stats window, at that variant's mean durations, and a budget prices each test at
-  its mean on that variant (a test never seen on it: its all-variant mean, the conservative
-  cost). `estimated_ms.variant` names the variant used. Selection is unchanged. Without a
-  variant, or with one that has no stats yet, every number is what it was. Per-variant numbers
-  come from a new table, `test_variant_stats` (migration 0019), filled by the rollup. On
-  rdflib, measured without peeking (stats from before a cutoff, the 55 full-suite legs after
-  it, 18 variants): estimate ÷ measured from a median of 2.23 (range 0.96-5.99) to 1.15
-  (0.89-5.02), legs within 20% from 6 to 32. `/select` with a variant, median of 11 against
-  the same request with a null variant: rdflib 764 to 818 ms, substrate 395 to 478 ms (full-suite
-  change, no budget); with a 60 s budget 1,618 to 1,748 ms and 751 to 808 ms. `siftwise select`
-  and MCP send no variant: their numbers are unchanged.
-
-- `siftwise token list --active` (only tokens not revoked) and `--json` (a JSON array with
-  the table's fields: `id`, `name`, `repo` (`*` for every repo), `scope`, `created`,
-  `last_used`, `revoked`, times in ISO 8601 UTC, `null` when empty; never the token or its
-  hash) ([#90](https://github.com/PramodBasavarajMenasi/siftwise/issues/90)). The flags
-  combine; without them the table is unchanged.
-
-- The GitHub Action is tested on macOS and Windows runners as well as Linux
-  ([#79](https://github.com/PramodBasavarajMenasi/siftwise/issues/79)): `action-os.yml` runs
-  `actions/select`, `record` and `rollup` from the checkout on `ubuntu-latest`,
-  `macos-latest` and `windows-latest` against a server and Postgres in the job, on a sample
-  repo made in the job (a full run, then a selective run after a change; outputs, the
-  selected command, verdicts and `fail-on`'s exit code checked). It runs when the actions,
-  the CLI code they run, `pyproject.toml` or `uv.lock` change, weekly, and on demand. The README
-  lists the tested runners and the Windows requirement (Git Bash, which GitHub's Windows
-  runners have).
-- `SIFTWISE_HEAD_SHA` (advanced): the commit `actions/select`, `record` and `rollup` test,
-  for workflows that test another commit than the event's. A full 40-character SHA of a
-  commit in the checkout, else the step fails (no fallback); a notice names both commits.
-
-- The server image is published for `linux/arm64` as well as `linux/amd64`
-  ([#76](https://github.com/PramodBasavarajMenasi/siftwise/issues/76)): one multi-arch image
-  per tag on GHCR, same tags as before, built with buildx (arm64 under QEMU on the amd64
-  runner). Tested under QEMU emulation, not on arm64 hardware: the arm64 image starts,
-  migrates an empty database to the newest migration and answers `/healthz` (about 22 s
-  under emulation; amd64 4 s). Pull requests that touch the image now build both platforms
-  without pushing (`image` job in quickstart.yml). The image's health check now sends its
-  `GET /healthz` over a plain socket instead of importing `urllib` (same endpoint, interval,
-  timeout and retries): under emulation the import alone outran the 3 s timeout.
-- CI health and older outcomes ([#85](https://github.com/PramodBasavarajMenasi/siftwise/issues/85),
-  part 3):
-  - The dashboard's *CI* page: the overview's CI numbers per UTC day or week (Monday 00:00
-    UTC), empty periods listed, for all runs, main or pull requests; the slowest tests by mean
-    duration ("mean over the last N runs", only tests that ran in the window, no
-    percentiles). `GET /repos/{repo}/ci` takes `by=day|week` for the same periods. Every
-    number comes from `core/ci_stats.py`, with PR 2's rules (counts next to shares, rounded
-    down, the too-few-runs flag, no recall from selective runs).
-  - `siftwise outcomes backfill --repo X [--dry-run]` (`POST /repos/{repo}/outcomes/backfill`,
-    a write token): stores outcomes for CI runs uploaded without one (older clients, a failed
-    outcome step), labelled "verdicts computed later" (plus "no selection recorded" when the
-    run has none) on the run page, the runs list and the CI page. No peeking: each uses only
-    what a live outcome call could have read (for runs CI uploaded itself, only runs uploaded
-    by the attempt's last upload). Resumable and idempotent; batches capped at 100 attempts
-    and 60 s; a live outcome always wins (an advisory lock per attempt).
-  - `docker-compose.dev.yml` passes `SIFTWISE_DASHBOARD` through (default off).
-- The CI numbers ([#85](https://github.com/PramodBasavarajMenasi/siftwise/issues/85), part 2):
-  `GET /repos/{repo}/ci?days=30&branch=all|main|prs` (read scope), the overview's CI section
-  (main and pull requests apart) and new lines in `siftwise report` show, for a window:
-  selections recorded for X of Y CI runs; selective vs full-suite runs, full-suite runs by
-  reason code; the median share of tests selected; test time saved (estimated: per leg, the
-  median measured time of the same variant's full-suite runs in the 30 days before it, at
-  least 3, minus the leg's measured test time; not /select's summed per-test estimate, which
-  charges every matrix leg every known test and overstated the saving: rdflib 413 s
-  estimated for a 231 s leg; sums of test durations, not wall-clock CI time; negative when a
-  leg took longer, never clipped; "based on N of M selective runs (K legs left out)" for legs
-  with no baseline yet or no measured upload; the run page shows the same baseline); main = the uploader's `is_main` (the repo's default
-  branch, whatever its name);
-  shadow runs apart (what they would have saved, measured, never added to the time saved);
-  and failures in selective runs (in the selection or not, and their rank). One module
-  (`core/ci_stats.py`) computes them for all three. No recall is claimed from selective runs:
-  it comes only from shadow runs. README: [How these numbers work](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/README.md#how-these-numbers-work).
-- Every CI selection is recorded, and the dashboard shows what siftwise did in each run
-  ([#85](https://github.com/PramodBasavarajMenasi/siftwise/issues/85), part 1):
-  - The Action's and the GitLab template's select step send their CI run with `/select`
-    (`ci`: provider, run ID, attempt, variant, commit, branch, PR number, event, client
-    version). With a write token the server records the selection under that run: mode, the
-    full-suite reason as a code (`changed_files_unknown`, `no_net_changes`, `build_file`,
-    `no_history`, `java_build`, `fixture_unreferenced`, `unmapped_file`, `no_runner`) with
-    the files or tests behind it (the reason text is unchanged), the selected tests in risk
-    order, the estimates, the budget, the order, the changed-file count and the five
-    highest-risk tests. A read token still selects, with one warning that nothing was
-    recorded. Laptop and MCP calls are never recorded. About 4 bytes per selected test:
-    a selective row's median is 78 KB on rdflib (18,219 tests), 6.3 KB on substrate, 1.4 KB
-    on dropwizard; a full one under 1 KB.
-  - `POST /repos/{repo}/outcome` (write), called by the rollup step (or record in a single
-    job) after the attempt's last upload, triages the attempt once and stores each leg's
-    outcome: failures by verdict, which of them the recorded selection ran and at what rank,
-    and the `fail-on` verdicts. `POST /repos/{repo}/shadow` does the same for older clients.
-    A 0.4 client uses `/outcome` when `/healthz` reports the server's version (new), else
-    `/shadow`.
-  - Uploads carry `client_version`; every upload stores its measured test time
-    (`runs.tests_run`, `runs.measured_ms`).
-  - Dashboard: a run's page says what siftwise did (selected X of Y, or why the full suite
-    ran; estimated and measured test time, test time saved (estimated); budget; order; the
-    highest-risk tests) next to each failure's verdict, whether it was in the selection and its
-    rank, or why no selection was recorded (a client older than 0.4, a select step that didn't
-    reach the server, the repo's first run). The runs list shows each run's selection; every
-    page says how many CI runs in its window have one.
-
-- A read-only dashboard ([#75](https://github.com/PramodBasavarajMenasi/siftwise/issues/75)),
-  off unless `SIFTWISE_DASHBOARD=1`: server-rendered pages at `/ui` (no JavaScript) for each
-  repo a token can see: shadow-mode recall (all runs and selective runs, by week, misses by
-  cause, suggested rules), recent CI runs with their failing tests and each run's verdicts
-  (and its shadow comparison), and flaky tests with `known_flaky` entries to paste. Windows
-  count back from now (7, 30 or 90 days, or all history) on every page. Sign in by
-  pasting any API token (a read token is enough): a server-side session of 4 hours in an
-  HttpOnly, SameSite=Strict cookie on `/ui`; a revoked token, or a changed admin token, ends it
-  at the next request. Every page escapes test names, branches and repo names, and is served
-  with a strict Content-Security-Policy (no scripts), `frame-ancestors 'none'` and
-  `Cache-Control: no-store`; login and logout are CSRF-protected. New dependency in the server
-  extra: Jinja2. README: [Dashboard](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/README.md#dashboard).
-- `siftwise server start --forwarded-allow-ips IPS` (or `SIFTWISE_FORWARDED_ALLOW_IPS`,
-  default `127.0.0.1`): the proxies whose `X-Forwarded-Proto`, `-For` and `-Host` the server
-  believes. The server now reads these headers itself (`X-Forwarded-Host` too, which uvicorn
-  ignores), with the same trust rule uvicorn applied, and starts uvicorn with its own copy off.
-
-- Mutation-based recall eval ([#74](https://github.com/PramodBasavarajMenasi/siftwise/issues/74)):
-  `python -m scripts.eval.mutation` plants mutants on the lines a merged PR changed and checks
-  whether the selection siftwise would have made runs a test that catches each (kill rule: fails
-  with the mutant, fails again on a re-run, passes without it; 95% Wilson intervals). pytest
-  repos replay CI history; Jest repos (`scripts/eval/mutation_jest.py`) seed one full run at
-  each PR's base. A Linux runner image (`scripts/eval/mutation-linux.Dockerfile`, Python 3.12
-  and Node 24). Results: rdflib 26 of 26, Cirq 63 of 63 (13 of 13 in narrow selections), mobx
-  40 of 40 (6 of 6); docs/eval-results.md#mutation-based-recall.
-
-- Flaky-test tracking ([#72](https://github.com/PramodBasavarajMenasi/siftwise/issues/72)):
-  - `siftwise flaky --repo acme/shop [--days 30] [--min-runs N] [--until DATE] [--json]`
-    lists tests that failed and passed on the same commit and variant (retries, re-runs),
-    marks those `known_flaky` already lists (from the checkout's `.siftwise.toml`, else the
-    list the newest main run applied), and prints entries to paste for the rest. It changes
-    nothing and needs only a read token: new route `GET /repos/{repo}/flaky` (read scope).
-  - `known_flaky` entries can expire: `{ test = "tests/test_db.py::test_pool", until =
-    "2026-12-31" }` next to plain globs (which work as before). An entry applies through its
-    date, judged by the UTC date the CI run started (a local triage or an agent: today), and
-    after that the PR comment and GitLab note say "known_flaky entry expired: <test> (until
-    <date>)". A PR still runs with its base commit's list, so it can't add or extend an
-    entry for itself.
-  - Migration 0015 adds `runs.known_flaky_expired`. An older server rejects that field: the
-    run is then recorded without it (with a warning).
-
-- Test fixtures ([#73](https://github.com/PramodBasavarajMenasi/siftwise/issues/73)):
-  `fixtures = ["tests/fixtures/**"]` in `.siftwise.toml` marks test data. A changed file
-  there (a sample project's `pom.xml`, `build.gradle.kts`, `tsconfig.json`, `go.mod`, ...)
-  no longer forces the full suite: the test files that name the fixture run (the CLI reads
-  them, and Python helpers they import), plus `[[depends]]` rules on it. If nothing
-  references it, the full suite runs, naming the file. Files your own build includes
-  (Maven/Gradle modules, `go.work` uses, JS workspace packages) keep today's behaviour.
-  Shadow mode has a new miss cause, `fixture`. Migration 0014 adds
-  `shadow_selections.fixture_files` and the cause. siftwise's own `.siftwise.toml` lists
-  `tests/fixtures/**`: of the dogfood runs from 2026-10-26 to 2026-11-09, the two of #50
-  (fixture build files only) would now run 32 of the 40 test files instead of everything;
-  the two of #53 still run the full suite (`.github/workflows/ci.yml` changed too).
-
-- Per-repo API tokens with `read` and `write` scopes
-  ([#71](https://github.com/PramodBasavarajMenasi/siftwise/issues/71)):
-  - `siftwise token create --repo acme/shop --scope read|write [--name ci]` prints a new
-    token (`sw_...`) once; `siftwise token list` shows ids, names, repos, scopes and when
-    each was created, last used (to 10 minutes) and revoked, never the tokens;
-    `siftwise token revoke <id>`. They use the database directly (`SIFTWISE_DATABASE_URL`,
-    the server extra), like `siftwise server migrate`: there is no API to make tokens.
-  - `read`: select, triage, explain, recall, test history and run lookups. `write`: also
-    uploads, rollups, shadow compares and storing a shadow run's selection (`/select` with
-    `shadow`). A token is for one repo or `*` (`--all-repos`, which also works on Windows,
-    where Click expands a `*` argument into file names even when it is quoted).
-  - Auth is still checked before the request body is read: unknown or revoked tokens get
-    401, a read token on a write call or a token for another repo get 403 (the same whether
-    that repo exists or not). A route not listed in the scope table needs `write`.
-  - `SIFTWISE_API_TOKEN` keeps working as an admin token (every repo, write), so existing
-    setups don't change. The server can now run without it, on per-repo tokens alone; with
-    neither it still answers 503.
-  - Migration 0013 adds `api_tokens` (only each token's SHA-256 is stored).
-  - Clients are unchanged: they send a bearer token as before. The docs now recommend a
-    `write` token for CI and a `read` token for coding agents (docs/mcp-clients.md).
+The final feature release: siftwise is feature-complete, and from here on it is maintained for
+bug and security fixes. Per-repo tokens, a web dashboard with what siftwise did in every CI
+run, test fixtures, flaky-test tracking, Kotlin, per-variant estimates, an MCP tool for
+untested changes, an arm64 image, the Action tested on macOS and Windows, data retention, and
+mutation-based recall evals. Seven database migrations (0013 to 0019): see Upgrading.
 
 ### Upgrading
 
@@ -277,12 +51,292 @@ All notable changes to siftwise. The format follows
 - **The dashboard is off by default.** To use it, set `SIFTWISE_DASHBOARD=1` and serve it over
   HTTPS (plain HTTP only on localhost); behind a TLS proxy, also set `--forwarded-allow-ips`
   to the proxy's address ([Dashboard](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/README.md#dashboard)).
+- **0.3 clients keep working with a 0.4.0 server** (CLI, Action, GitLab template, MCP): every
+  new request field is optional and new response fields are additions. Their CI runs have no
+  recorded selection (the dashboard says so) until the clients are updated.
+
+### Teams and security
+
+- Per-repo API tokens with `read` and `write` scopes
+  ([#71](https://github.com/PramodBasavarajMenasi/siftwise/issues/71)):
+  - `siftwise token create --repo acme/shop --scope read|write [--name ci]` prints a new
+    token (`sw_...`) once; `siftwise token list` shows ids, names, repos, scopes and when
+    each was created, last used (to 10 minutes) and revoked, never the tokens;
+    `siftwise token revoke <id>`. They use the database directly (`SIFTWISE_DATABASE_URL`,
+    the server extra), like `siftwise server migrate`: there is no API to make tokens.
+  - `read`: select, triage, explain, recall, test history and run lookups. `write`: also
+    uploads, rollups, shadow compares and storing a shadow run's selection (`/select` with
+    `shadow`). A token is for one repo or `*` (`--all-repos`, which also works on Windows,
+    where Click expands a `*` argument into file names even when it is quoted).
+  - Auth is still checked before the request body is read: unknown or revoked tokens get
+    401, a read token on a write call or a token for another repo get 403 (the same whether
+    that repo exists or not). A route not listed in the scope table needs `write`.
+  - `SIFTWISE_API_TOKEN` keeps working as an admin token (every repo, write), so existing
+    setups don't change. The server can now run without it, on per-repo tokens alone; with
+    neither it still answers 503.
+  - Migration 0013 adds `api_tokens` (only each token's SHA-256 is stored).
+  - Clients are unchanged: they send a bearer token as before. The docs now recommend a
+    `write` token for CI and a `read` token for coding agents (docs/mcp-clients.md).
+- `siftwise token list --active` (only tokens not revoked) and `--json` (a JSON array with
+  the table's fields: `id`, `name`, `repo` (`*` for every repo), `scope`, `created`,
+  `last_used`, `revoked`, times in ISO 8601 UTC, `null` when empty; never the token or its
+  hash) ([#90](https://github.com/PramodBasavarajMenasi/siftwise/issues/90)). The flags
+  combine; without them the table is unchanged.
+- `siftwise token revoke` deletes the token's dashboard sessions at once. They were already
+  refused on their next request (every `/ui` request checks the token), but their rows stayed
+  until then or until they expired.
+- `create_app(settings)` now serves every request from `settings.database_url`: the routes'
+  sessions and the auth middleware's token lookups used the process-wide
+  `SIFTWISE_DATABASE_URL` instead (`siftwise server start` builds both from the same
+  environment, so servers weren't affected; an app built with another URL was).
+
+### Dashboard and CI numbers
+
+- A read-only dashboard ([#75](https://github.com/PramodBasavarajMenasi/siftwise/issues/75)),
+  off unless `SIFTWISE_DASHBOARD=1`: server-rendered pages at `/ui` (no JavaScript) for each
+  repo a token can see: shadow-mode recall (all runs and selective runs, by week, misses by
+  cause, suggested rules), recent CI runs with their failing tests and each run's verdicts
+  (and its shadow comparison), and flaky tests with `known_flaky` entries to paste. Windows
+  count back from now (7, 30 or 90 days, or all history) on every page. Sign in by
+  pasting any API token (a read token is enough): a server-side session of 4 hours in an
+  HttpOnly, SameSite=Strict cookie on `/ui`; a revoked token, or a changed admin token, ends it
+  at the next request. Every page escapes test names, branches and repo names, and is served
+  with a strict Content-Security-Policy (no scripts), `frame-ancestors 'none'` and
+  `Cache-Control: no-store`; login and logout are CSRF-protected. New dependency in the server
+  extra: Jinja2. README: [Dashboard](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/README.md#dashboard).
+- Every CI selection is recorded, and the dashboard shows what siftwise did in each run
+  ([#85](https://github.com/PramodBasavarajMenasi/siftwise/issues/85), part 1):
+  - The Action's and the GitLab template's select step send their CI run with `/select`
+    (`ci`: provider, run ID, attempt, variant, commit, branch, PR number, event, client
+    version). With a write token the server records the selection under that run: mode, the
+    full-suite reason as a code (`changed_files_unknown`, `no_net_changes`, `build_file`,
+    `no_history`, `java_build`, `fixture_unreferenced`, `unmapped_file`, `no_runner`) with
+    the files or tests behind it (the reason text is unchanged), the selected tests in risk
+    order, the estimates, the budget, the order, the changed-file count and the five
+    highest-risk tests. A read token still selects, with one warning that nothing was
+    recorded. Laptop and MCP calls are never recorded. About 4 bytes per selected test:
+    a selective row's median is 78 KB on rdflib (18,219 tests), 6.3 KB on substrate, 1.4 KB
+    on dropwizard; a full one under 1 KB.
+  - `POST /repos/{repo}/outcome` (write), called by the rollup step (or record in a single
+    job) after the attempt's last upload, triages the attempt once and stores each leg's
+    outcome: failures by verdict, which of them the recorded selection ran and at what rank,
+    and the `fail-on` verdicts. `POST /repos/{repo}/shadow` does the same for older clients.
+    A 0.4 client uses `/outcome` when `/healthz` reports the server's version (new), else
+    `/shadow`.
+  - Uploads carry `client_version`; every upload stores its measured test time
+    (`runs.tests_run`, `runs.measured_ms`).
+  - Dashboard: a run's page says what siftwise did (selected X of Y, or why the full suite
+    ran; estimated and measured test time, test time saved (estimated); budget; order; the
+    highest-risk tests) next to each failure's verdict, whether it was in the selection and its
+    rank, or why no selection was recorded (a client older than 0.4, a select step that didn't
+    reach the server, the repo's first run). The runs list shows each run's selection; every
+    page says how many CI runs in its window have one.
+- The CI numbers ([#85](https://github.com/PramodBasavarajMenasi/siftwise/issues/85), part 2):
+  `GET /repos/{repo}/ci?days=30&branch=all|main|prs` (read scope), the overview's CI section
+  (main and pull requests apart) and new lines in `siftwise report` show, for a window:
+  selections recorded for X of Y CI runs; selective vs full-suite runs, full-suite runs by
+  reason code; the median share of tests selected; test time saved (estimated: per leg, the
+  median measured time of the same variant's full-suite runs in the 30 days before it, at
+  least 3, minus the leg's measured test time; not /select's summed per-test estimate, which
+  charges every matrix leg every known test and overstated the saving: rdflib 413 s
+  estimated for a 231 s leg; sums of test durations, not wall-clock CI time; negative when a
+  leg took longer, never clipped; "based on N of M selective runs (K legs left out)" for legs
+  with no baseline yet or no measured upload; the run page shows the same baseline); main = the uploader's `is_main` (the repo's default
+  branch, whatever its name);
+  shadow runs apart (what they would have saved, measured, never added to the time saved);
+  and failures in selective runs (in the selection or not, and their rank). One module
+  (`core/ci_stats.py`) computes them for all three. No recall is claimed from selective runs:
+  it comes only from shadow runs. README: [How these numbers work](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/README.md#how-these-numbers-work).
+- CI health and older outcomes ([#85](https://github.com/PramodBasavarajMenasi/siftwise/issues/85),
+  part 3):
+  - The dashboard's *CI* page: the overview's CI numbers per UTC day or week (Monday 00:00
+    UTC), empty periods listed, for all runs, main or pull requests; the slowest tests by mean
+    duration ("mean over the last N runs", only tests that ran in the window, no
+    percentiles). `GET /repos/{repo}/ci` takes `by=day|week` for the same periods. Every
+    number comes from `core/ci_stats.py`, with PR 2's rules (counts next to shares, rounded
+    down, the too-few-runs flag, no recall from selective runs).
+  - `siftwise outcomes backfill --repo X [--dry-run]` (`POST /repos/{repo}/outcomes/backfill`,
+    a write token): stores outcomes for CI runs uploaded without one (older clients, a failed
+    outcome step), labelled "verdicts computed later" (plus "no selection recorded" when the
+    run has none) on the run page, the runs list and the CI page. No peeking: each uses only
+    what a live outcome call could have read (for runs CI uploaded itself, only runs uploaded
+    by the attempt's last upload). Resumable and idempotent; batches capped at 100 attempts
+    and 60 s; a live outcome always wins (an advisory lock per attempt).
+  - `docker-compose.dev.yml` passes `SIFTWISE_DASHBOARD` through (default off).
+- The dashboard's overview and CI pages show the window's exact date range in UTC under the
+  window picker ("2026-11-02 to 2026-12-02 (UTC)") ([#94](https://github.com/PramodBasavarajMenasi/siftwise/issues/94); thanks @Abhaii11).
+- `siftwise report --csv` prints the report as CSV: one row for the window or, with
+  `--by week`, one per week ([#77](https://github.com/PramodBasavarajMenasi/siftwise/issues/77); thanks @aliarham13).
+- `siftwise server start --forwarded-allow-ips IPS` (or `SIFTWISE_FORWARDED_ALLOW_IPS`,
+  default `127.0.0.1`): the proxies whose `X-Forwarded-Proto`, `-For` and `-Host` the server
+  believes. The server now reads these headers itself (`X-Forwarded-Host` too, which uvicorn
+  ignores), with the same trust rule uvicorn applied, and starts uvicorn with its own copy off.
+
+### Selection
+
+- Test fixtures ([#73](https://github.com/PramodBasavarajMenasi/siftwise/issues/73)):
+  `fixtures = ["tests/fixtures/**"]` in `.siftwise.toml` marks test data. A changed file
+  there (a sample project's `pom.xml`, `build.gradle.kts`, `tsconfig.json`, `go.mod`, ...)
+  no longer forces the full suite: the test files that name the fixture run (the CLI reads
+  them, and Python helpers they import), plus `[[depends]]` rules on it. If nothing
+  references it, the full suite runs, naming the file. Files your own build includes
+  (Maven/Gradle modules, `go.work` uses, JS workspace packages) keep today's behaviour.
+  Shadow mode has a new miss cause, `fixture`. Migration 0014 adds
+  `shadow_selections.fixture_files` and the cause. siftwise's own `.siftwise.toml` lists
+  `tests/fixtures/**`: of the dogfood runs from 2026-10-26 to 2026-11-09, the two of #50
+  (fixture build files only) would now run 32 of the 40 test files instead of everything;
+  the two of #53 still run the full suite (`.github/workflows/ci.yml` changed too).
+- Flaky-test tracking ([#72](https://github.com/PramodBasavarajMenasi/siftwise/issues/72)):
+  - `siftwise flaky --repo acme/shop [--days 30] [--min-runs N] [--until DATE] [--json]`
+    lists tests that failed and passed on the same commit and variant (retries, re-runs),
+    marks those `known_flaky` already lists (from the checkout's `.siftwise.toml`, else the
+    list the newest main run applied), and prints entries to paste for the rest. It changes
+    nothing and needs only a read token: new route `GET /repos/{repo}/flaky` (read scope).
+  - `known_flaky` entries can expire: `{ test = "tests/test_db.py::test_pool", until =
+    "2026-12-31" }` next to plain globs (which work as before). An entry applies through its
+    date, judged by the UTC date the CI run started (a local triage or an agent: today), and
+    after that the PR comment and GitLab note say "known_flaky entry expired: <test> (until
+    <date>)". A PR still runs with its base commit's list, so it can't add or extend an
+    entry for itself.
+  - Migration 0015 adds `runs.known_flaky_expired`. An older server rejects that field: the
+    run is then recorded without it (with a warning).
+- Java selection supports Kotlin (#102): `.kt` sources and tests under `src/{main,test}/kotlin`
+  (and `src/*/java`), Gradle and Maven (`kotlin-maven-plugin`). Kotlin files are parsed for
+  their package, imports (member imports of top-level functions and properties, aliases, star
+  imports), declared types (several per file) and top-level members, which Java sees as
+  `FileNameKt` or `@file:JvmName`; links go both ways in mixed Java/Kotlin projects. Kotlin test
+  classes come from the sources (a file may hold several, under any name), so history,
+  selection, the Gradle `--tests` / Maven `-Dtest` commands and `rerun-unknown` (backtick names
+  like ``fun `adds two`()``) name the right classes. `/select`'s `java` gains `kotlin_files` and
+  `unparsed` (sent only when non-empty; an older server drops `java` and runs the full suite, as
+  it did for any Kotlin change). Still the full suite, with the reason: Groovy and Scala,
+  Kotlin Multiplatform, kapt/KSP modules, Kotlin scripts that aren't build files, a Kotlin file
+  siftwise can't parse, a deleted Kotlin main file. `untested_changes` checks `.kt` files like
+  any other source, and suggests `XTest.kt` under `src/test/kotlin`.
+- Gradle builds with convention plugins in a plugin-only included build
+  (`includeBuild("build-logic")`) are read, for Java and Kotlin alike. Before, any
+  `includeBuild` made the build unreadable (every change: the full suite). Accepted only when
+  it supplies plugins: inside `pluginManagement { }`, or a build whose projects all develop
+  plugins (`kotlin-dsl`, `java-gradle-plugin`); a literal path in the checkout, no
+  configuration block (dependency substitution), not one of the build's own projects. Anything
+  else stays unreadable. A change to any file in it (or in `buildSrc`) runs the full suite, as a
+  build file does: `/select`'s `java` gains `build_logic` (sent only when non-empty).
+- `/select` estimates a CI leg and packs its time budget with that leg's own variant
+  ([#104](https://github.com/PramodBasavarajMenasi/siftwise/issues/104)). With `ci.variant`
+  or `shadow.variant` (the Action's and GitLab's select step send the `variant` input), the
+  full-suite estimate (`estimated_ms.total`) counts only the known tests seen on that variant
+  within the stats window, at that variant's mean durations, and a budget prices each test at
+  its mean on that variant (a test never seen on it: its all-variant mean, the conservative
+  cost). `estimated_ms.variant` names the variant used. Without a budget the selected tests are
+  unchanged; with one, the leg may fit more or fewer tests. Without a
+  variant, or with one that has no stats yet, every number is what it was. Per-variant numbers
+  come from a new table, `test_variant_stats` (migration 0019), filled by the rollup. On
+  rdflib, measured without peeking (stats from before a cutoff, the 55 full-suite legs after
+  it, 18 variants): estimate ÷ measured from a median of 2.23 (range 0.96-5.99) to 1.15
+  (0.89-5.02), legs within 20% from 6 to 32. `/select` with a variant, median of 11 against
+  the same request with a null variant: rdflib 764 to 818 ms, substrate 395 to 478 ms (full-suite
+  change, no budget); with a 60 s budget 1,618 to 1,748 ms and 751 to 808 ms. `siftwise select`
+  and MCP send no variant: their numbers are unchanged.
+- Experimental: `[python] reexports = "resolve"` in `.siftwise.toml` (#100; default
+  `"module"`, today's behaviour). An import of a package links only to the modules defining
+  the names a file uses, through `__init__.py` re-exports, aliases and lazy loaders, instead of
+  everything the package imports; anything it can't be sure of (star imports, `__getattr__`, a
+  computed `__all__`, a package used whole, registration at import time) keeps today's links,
+  and it never selects a test today's graph wouldn't. On the mutation eval's changes it kept
+  every killed mutant caught (Cirq 63 of 63, rdflib 26 of 26) but narrowed little (Cirq's
+  median 99.5% -> 99.0% of the tests; rdflib unchanged), at about 5 s more graph time on Cirq:
+  see docs/eval-results.md. The server is unchanged.
+
+### Agents
+
+- MCP tool `untested_changes` ([#103](https://github.com/PramodBasavarajMenasi/siftwise/issues/103)):
+  before finishing a change, the agent gets the changed source files with no linked test,
+  each with the nearest existing test file to extend (or none), a count of linked tests for
+  every other changed file, and the files it doesn't check (docs, build and config files,
+  test data, generated files, deleted files, unsupported languages) with
+  the reason. "Linked" is exactly what selection uses (path mapping, the import graphs,
+  `[[depends]]`, fixture references), not line coverage: the same `_select` runs with a sink
+  that records each file's tests, and `select_tests` never uses it (380 selections from the
+  selector's test files compared equal with and without it). Server side: `POST /links`
+  (read scope). An older server without it gets a "too old" message, nothing else changes.
+
+### CI and platforms
+
+- The server image is published for `linux/arm64` as well as `linux/amd64`
+  ([#76](https://github.com/PramodBasavarajMenasi/siftwise/issues/76)): one multi-arch image
+  per tag on GHCR, same tags as before, built with buildx (arm64 under QEMU on the amd64
+  runner). Tested under QEMU emulation, not on arm64 hardware: the arm64 image starts,
+  migrates an empty database to the newest migration and answers `/healthz` (about 22 s
+  under emulation; amd64 4 s). Pull requests that touch the image now build both platforms
+  without pushing (`image` job in quickstart.yml). The image's health check now sends its
+  `GET /healthz` over a plain socket instead of importing `urllib` (same endpoint, interval,
+  timeout and retries): under emulation the import alone outran the 3 s timeout.
+- The GitHub Action is tested on macOS and Windows runners as well as Linux
+  ([#79](https://github.com/PramodBasavarajMenasi/siftwise/issues/79)): `action-os.yml` runs
+  `actions/select`, `record` and `rollup` from the checkout on `ubuntu-latest`,
+  `macos-latest` and `windows-latest` against a server and Postgres in the job, on a sample
+  repo made in the job (a full run, then a selective run after a change; outputs, the
+  selected command, verdicts and `fail-on`'s exit code checked). It runs when the actions,
+  the CLI code they run, `pyproject.toml` or `uv.lock` change, weekly, and on demand. The README
+  lists the tested runners and the Windows requirement (Git Bash, which GitHub's Windows
+  runners have).
+- The Action writes `$GITHUB_OUTPUT`, `$GITHUB_ENV`, the job summary and the failures report
+  with LF line endings on every OS. On Windows, Python's text mode wrote CRLF, which could
+  leave a `\r` on an output value such as `command`.
+- `SIFTWISE_HEAD_SHA` (advanced): the commit `actions/select`, `record` and `rollup` test,
+  for workflows that test another commit than the event's. A full 40-character SHA of a
+  commit in the checkout, else the step fails (no fallback); a notice names both commits.
+- Go: preserve workspace vendoring when listing packages by checking for
+  `vendor/modules.txt` next to the active `go.work`
+  ([#78](https://github.com/PramodBasavarajMenasi/siftwise/issues/78), fixed in [#83](https://github.com/PramodBasavarajMenasi/siftwise/pull/83); thanks @jaesungkr).
+
+### Operations
+
+- Data retention (#105): `siftwise server prune --older-than <N>d [--dry-run] [--yes]
+  [--repo R]` deletes CI runs older than N days, counted back from each repo's newest run, with
+  everything that belongs to them (results, changed files, outcomes and their failures, CI
+  selections, attempt outcomes), and expired dashboard sessions. An admin command on the
+  database (`SIFTWISE_DATABASE_URL`), like `server migrate`: no API route. N must be at least
+  max(`SIFTWISE_STATS_WINDOW_DAYS`, 90) + 30 (120 by default), and each repo's newest 500 CI
+  runs and newest 10 main runs are always kept, so selection, triage, flaky detection, the
+  stats and the dashboard's 7/30/90-day views are unchanged; with a stats window of 0 it
+  refuses. Deletes in batches, one commit each (a stopped prune resumes by running it again),
+  asks before deleting unless `--yes`, and never runs twice at once. Optional daily prune:
+  `SIFTWISE_RETENTION_DAYS` (off by default; `siftwise server start` refuses a value under the
+  minimum). Postgres doesn't give the space back to the disk on DELETE: see the README.
+
+### Evidence
+
+- Mutation-based recall eval ([#74](https://github.com/PramodBasavarajMenasi/siftwise/issues/74)):
+  `python -m scripts.eval.mutation` plants mutants on the lines a merged PR changed and checks
+  whether the selection siftwise would have made runs a test that catches each (kill rule: fails
+  with the mutant, fails again on a re-run, passes without it; 95% Wilson intervals). pytest
+  repos replay CI history; Jest repos (`scripts/eval/mutation_jest.py`) seed one full run at
+  each PR's base. A Linux runner image (`scripts/eval/mutation-linux.Dockerfile`, Python 3.12
+  and Node 24). Results: rdflib 26 of 26, Cirq 63 of 63 (13 of 13 in narrow selections), mobx
+  40 of 40 (6 of 6); docs/eval-results.md#mutation-based-recall.
+- Kotlin mutation evals ([#102](https://github.com/PramodBasavarajMenasi/siftwise/issues/102), `scripts/eval/mutation_jvm.py`): ktlint 28 of
+  28 (13 of 13 in 5 narrow selections), moshi (Kotlin and Java, a partial run) 15 of 15 (3 of 3
+  in 1); docs/eval-results.md#kotlin-gradle-ktlintktlint-and-squaremoshi.
 
 ### Fixed
 
+- Go: `go list` runs with `-mod=readonly` unless the module is vendored, so selection can't
+  change go.mod or go.sum ([#67](https://github.com/PramodBasavarajMenasi/siftwise/issues/67), fixed in [#68](https://github.com/PramodBasavarajMenasi/siftwise/pull/68); thanks
+  @shounakjoshi88-a11y).
+- Shadow mode: shadow selections stopped being stored after 10 on a long-lived database
+  connection, so shadow recall was undercounted. After psycopg prepared the insert and Postgres
+  switched to a generic plan, the `ON CONFLICT` target's bound `''` (in `coalesce(variant,
+  '')`) no longer matched the unique index: every later `/select` with `shadow` answered
+  `shadow_stored: false` (`storage_error`) on that API worker until it restarted. The `''` is
+  now part of the SQL.
 - The dashboard's CI page and `GET /repos/{repo}/ci?by=day|week` failed (a server error) when a run
   was dated after the server's clock (a CI runner's clock ahead, crossing midnight UTC or a
   week). The periods now reach the newest run's day or week; the run keeps its own time.
+- ARCHITECTURE.md's Mermaid diagrams didn't render on GitHub ("Unable to render rich
+  display"): a `;` in a sequence diagram's text ended the statement, and a flowchart label
+  starting with `/` opened a shape it never closed. A test now checks every diagram in the
+  repo's Markdown for both.
 - A Gradle module with an added source directory outside `sourceSets` (a Kotlin
   compilation's `defaultSourceSet.kotlin.srcDir(...)`, as moshi's `src/main/java16`) wasn't
   flagged: any `srcDir`/`srcDirs`/`setSrcDirs` now marks the module unanalysed (its changes run
@@ -290,32 +344,13 @@ All notable changes to siftwise. The format follows
   The other way, `ksp`/`kapt` mentioned only in a root `buildscript {}` block (the plugin's
   classpath) or with `apply false` no longer marks every module as using annotation
   processors: neither applies anything.
-- The Action writes `$GITHUB_OUTPUT`, `$GITHUB_ENV`, the job summary and the failures report
-  with LF line endings on every OS. On Windows, Python's text mode wrote CRLF, which could
-  leave a `\r` on an output value such as `command`.
-- `create_app(settings)` now serves every request from `settings.database_url`: the routes'
-  sessions and the auth middleware's token lookups used the process-wide
-  `SIFTWISE_DATABASE_URL` instead (`siftwise server start` builds both from the same
-  environment, so servers weren't affected; an app built with another URL was).
-- `siftwise token revoke` deletes the token's dashboard sessions at once. They were already
-  refused on their next request (every `/ui` request checks the token), but their rows stayed
-  until then or until they expired.
-- Go: preserve workspace vendoring when listing packages by checking for
-  `vendor/modules.txt` next to the active `go.work`
-  ([#78](https://github.com/PramodBasavarajMenasi/siftwise/issues/78)).
-- Go: `go list` ran with Go's own default when GOFLAGS had no `-mod` setting, and that default
-  only became read-only in Go 1.16, so on Go 1.15 or older listing packages could write go.mod
-  and go.sum. `-mod=readonly` is passed now, unless the module is vendored (Go's default there
-  is `-mod=vendor`)
-  ([#67](https://github.com/PramodBasavarajMenasi/siftwise/issues/67)).
-- Shadow mode: shadow selections stopped being stored after 10 on a long-lived database
-  connection, so shadow recall was undercounted. After psycopg prepared the insert and Postgres
-  switched to a generic plan, the `ON CONFLICT` target's bound `''` (in `coalesce(variant,
-  '')`) no longer matched the unique index: every later `/select` with `shadow` answered
-  `shadow_stored: false` (`storage_error`) on that API worker until it restarted. The `''` is
-  now part of the SQL.
 
 ### Documented
+
+- Plugins named by strings in a registry (rdflib's `plugin.py`) keep linking to every test
+  that reaches the registry: formats are chosen at run time, so it can't be narrowed safely;
+  analysis in docs/eval-results.md
+  ([#101](https://github.com/PramodBasavarajMenasi/siftwise/issues/101)).
 - A complete CI matrix example with `variant`
   ([#92](https://github.com/PramodBasavarajMenasi/siftwise/issues/92)): the README's GitHub
   Actions matrix sets `variant` on `select` too (the same value as `record`'s; example from
@@ -324,10 +359,19 @@ All notable changes to siftwise. The format follows
   budget, time saved per variant) and what it costs in storage, and adds the GitLab template's
   matrix, whose select job runs once per pipeline. `actions/select`'s `variant` description
   now says it records the leg's selection in every run, not only shadow runs.
-- Plugins named by strings in a registry (rdflib's `plugin.py`) keep linking to every test
-  that reaches the registry: formats are chosen at run time, so it can't be narrowed safely;
-  analysis in docs/eval-results.md
-  ([#101](https://github.com/PramodBasavarajMenasi/siftwise/issues/101)).
+
+### Migrations and API fields
+
+- Migrations 0013 (`api_tokens`), 0014 (fixture files, the `fixture` miss cause), 0015
+  (`runs.known_flaky_expired`), 0016 (`ui_sessions`), 0017 (the CI selection tables: the
+  shadow tables renamed to `ci_selections`, `run_outcomes`, `run_failures`, plus
+  `attempt_outcomes`), 0018 (`attempt_outcomes.source`), 0019 (`test_variant_stats`).
+- `/select` request: `ci` (the CI run, recorded with a write token), `fixture_refs`, and in
+  `java`: `kotlin_files`, `unparsed`, `build_logic`; response: `estimated_ms.variant`.
+  Uploads (`POST /runs`): `client_version`, `known_flaky_expired`. All optional.
+- New routes: `GET /repos/{repo}/ci`, `GET /repos/{repo}/flaky`,
+  `POST /repos/{repo}/outcome`, `POST /repos/{repo}/outcomes/backfill`, `POST /links`, and
+  the dashboard under `/ui`.
 
 ## [0.3.0] - 2026-11-10
 
@@ -753,7 +797,8 @@ test selection and failure triage in CI. Alpha: APIs and the database schema may
 - The server image is linux/amd64 only.
 - Renamed or moved tests start with no history.
 
-[Unreleased]: https://github.com/PramodBasavarajMenasi/siftwise/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/PramodBasavarajMenasi/siftwise/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/PramodBasavarajMenasi/siftwise/releases/tag/v0.4.0
 [0.3.0]: https://github.com/PramodBasavarajMenasi/siftwise/releases/tag/v0.3.0
 [0.2.0]: https://github.com/PramodBasavarajMenasi/siftwise/releases/tag/v0.2.0
 [0.1.0]: https://github.com/PramodBasavarajMenasi/siftwise/releases/tag/v0.1.0
