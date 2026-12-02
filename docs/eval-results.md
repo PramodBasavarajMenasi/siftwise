@@ -1096,7 +1096,7 @@ its CI (`maven.yml`) runs Ubuntu and Windows legs on three JDKs and uploads Sure
 **Finding a repo.** A code search for workflows uploading Surefire or Gradle reports
 (`scripts.eval.find_candidates`, Java and Kotlin) found 15 repos with live artifacts and
 enough PRs and tests; dropwizard has the most failing runs among the Maven ones (Gradle:
-naver/fixture-monkey and apple/servicetalk are left for later).
+naver/fixture-monkey, [below](#java-naverfixture-monkey-gradle)).
 
 **Data.** 2,144 uploads (each CI run's six legs) from the last 400 `maven.yml` runs, backfilled
 with `scripts/backfill.py`. The first pass lost all 781 Windows uploads: Surefire writes a
@@ -1149,8 +1149,9 @@ depends on it, instead of the full suite.
   `limit-json-logged-exceptions`. It's a real check (a failing test in a class with no
   history, run because it's new, and failures reached through the graph), not a broad one.
 - **The savings are capped by the fallbacks.** Most dropwizard PRs are dependency bumps that
-  change a `pom.xml`, and a `pom.xml` at any depth runs the full suite. Scoping a module's
-  POM change to that module and its dependents would help here; it isn't built.
+  change a `pom.xml`, and in this first replay a `pom.xml` at any depth ran the full suite.
+  Module POM changes are scoped since #54 (above); the BOM, the root and parent POMs still
+  run the full suite.
 - **Time to first failure** (7 selective runs that caught one, all from that PR): risk order
   reached it after a median 9.7% of the tests and 1.3% of the time, against 100% for the
   default order (the failing class sorts last by path there).
@@ -1309,6 +1310,22 @@ run's summary artifact.
   two would still run everything: `.github/workflows/ci.yml` changed too.
 - **No recall yet.** A dogfood failure would show up here as caught or missed; until there is
   one, the recall numbers are the replays' above.
+
+## CI numbers: time-saved baseline bias check (#85)
+
+Measured for #85 part 2 ([PR #88](https://github.com/PramodBasavarajMenasi/siftwise/pull/88)), on the rdflib replay. The CI numbers'
+test time saved for a leg is its *baseline* (the median measured test time of the same
+variant's full-suite legs in the 30 days before it, at least 3) minus its measured test time.
+To check the baseline for bias, it was applied to rdflib's replayed **full-suite** legs, where
+nothing was skipped, so the true saving is 0.
+
+- **Legs:** 301 full-suite legs; 213 had a baseline (the rest had fewer than 3 earlier
+  full-suite legs of their variant in the 30 days). 22 legs measuring 0 ms (uploads with no
+  durations) were left out.
+- **Baseline minus measured**, as a share of the baseline: median **+0.6%**, middle half
+  **-22% to +11%**.
+- **Reading:** no bias, but per-leg noise of about +-20%. Sums over few runs or legs should be
+  read with care; the CI numbers flag fewer than 5 counted runs as too few.
 
 ## Performance
 

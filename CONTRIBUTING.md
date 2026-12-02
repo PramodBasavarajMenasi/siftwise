@@ -4,6 +4,12 @@ Issues and pull requests are welcome. This page covers the dev setup, the checks
 migrations, and what a PR needs. For how the pieces fit, read
 [ARCHITECTURE.md](ARCHITECTURE.md) first.
 
+**Project status:** siftwise is feature-complete as of v0.4.0. It is maintained for bug and
+security fixes, and no new large features are planned. Bug fixes, docs, tests and small
+improvements are welcome; the
+[good first issues](https://github.com/PramodBasavarajMenasi/siftwise/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+are a place to start. For anything bigger, open an issue first.
+
 ## Setup
 
 You need Python 3.11+, [uv](https://docs.astral.sh/uv/), Docker and git. On Windows, run the

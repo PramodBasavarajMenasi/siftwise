@@ -23,7 +23,7 @@
   <a href="https://github.com/PramodBasavarajMenasi/siftwise/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/PramodBasavarajMenasi/siftwise/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange">
+  <img alt="Status: feature-complete" src="https://img.shields.io/badge/status-feature--complete-blue">
   <img alt="Visitors" src="https://visitor-badge.laobi.icu/badge?page_id=PramodBasavarajMenasi.siftwise">
 </p>
 
@@ -46,8 +46,14 @@ and Linear found that as development accelerates, CI becomes a bottleneck, becau
 still has to pass through it
 ([AI coding has made CI a bottleneck](https://linear.app/now/ci-bottleneck-reworked)).
 
-> **Status: alpha** (`0.3.0`). Evaluated on six real repos' CI history. APIs and the
-> database schema may change before 1.0.
+## Project status
+
+siftwise is **feature-complete as of v0.4.0**, evaluated on real repos' CI history. It is
+maintained for bug and security fixes; no new large features are planned. Contributions are
+welcome: see the [good first issues](https://github.com/PramodBasavarajMenasi/siftwise/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+and [CONTRIBUTING.md](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/CONTRIBUTING.md).
+APIs and the database schema may still change before 1.0. What it can't do:
+[Known limits](#known-limits).
 
 <p align="center">
   <img alt="siftwise select on an rdflib commit: 325 test files import the changed modules, 17921 of 18020 known tests selected, and a pytest command" src="https://raw.githubusercontent.com/PramodBasavarajMenasi/siftwise/main/assets/demo.svg" width="900">
@@ -172,7 +178,7 @@ cd siftwise
 ```
 
 **1. Start the server** with Postgres, from the published image
-(`ghcr.io/pramodbasavarajmenasi/siftwise:0.3.0`). The API token is a shared secret you choose;
+(`ghcr.io/pramodbasavarajmenasi/siftwise:0.4.0`). The API token is a shared secret you choose;
 it goes in `.env`, which `docker compose` reads:
 
 ```sh quickstart
@@ -251,7 +257,7 @@ With Docker, from the published image:
 ```sh
 docker run -d -p 8000:8000 -e SIFTWISE_API_TOKEN=... \
     -e SIFTWISE_DATABASE_URL=postgresql+psycopg://user:password@db-host:5432/siftwise \
-    ghcr.io/pramodbasavarajmenasi/siftwise:0.3.0
+    ghcr.io/pramodbasavarajmenasi/siftwise:0.4.0
 ```
 
 To build the image from a checkout instead: `docker build -t siftwise .`, then run `siftwise`
@@ -261,10 +267,10 @@ in place of the image name.
   non-root user: it applies the database migrations, then serves on port 8000. Migrations take
   a Postgres lock, so several replicas can start at once. A Docker health check calls
   `/healthz`.
-- **Platforms:** from the next release (0.4), one image for `linux/amd64` and `linux/arm64`
-  (Docker picks the right one); 0.3.0 and earlier are `linux/amd64` only. The arm64 image is
-  built on amd64 runners and has been tested under QEMU emulation (it starts, migrates an
-  empty database and answers `/healthz`), not yet on arm64 hardware. Under that emulation it
+- **Platforms:** since 0.4.0, one image for `linux/amd64` and `linux/arm64` (Docker picks the
+  right one); 0.3.0 and earlier are `linux/amd64` only. The arm64 image is built on amd64
+  runners and has been tested under QEMU emulation (it starts, migrates an empty database and
+  answers `/healthz`), not on arm64 hardware. Under that emulation it
   answered after about 22 seconds, against 4 seconds for amd64 (Docker Desktop, Windows).
 - **Without Docker:** `pip install 'siftwise[server]'`, then `siftwise server start --host
   0.0.0.0` (`siftwise server migrate` applies the migrations alone).
@@ -314,8 +320,9 @@ In Docker: `docker compose exec api siftwise server prune --older-than 180d --dr
 - **Disk space:** Postgres doesn't shrink its files on DELETE. Autovacuum (or `VACUUM`) makes
   the space reusable for new uploads, which is usually enough. To give it back to the disk, run
   `VACUUM FULL test_results` when nothing uploads (it locks the table while it runs), or use
-  pg_repack. On a copy of substrate's history, deleting 24% of the results freed nothing until
-  `VACUUM FULL`, which took 13 s and shrank `test_results` from 685 to 432 MB
+  pg_repack. On a copy of substrate's history, deleting 24% of the results (1,523,918 of
+  6,445,493) left `test_results` at 685 MB; plain `VACUUM` trimmed it to 642 MB, and `VACUUM
+  FULL` (13 s) rewrote it to 432 MB
   ([measurements](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/docs/eval-results.md#pruning-old-data-siftwise-server-prune)).
 - **On a schedule:** set `SIFTWISE_RETENTION_DAYS=180` and `siftwise server start` (the Docker
   image) prunes once a day, first 10 minutes after it starts, with the same minimum (a smaller
@@ -529,7 +536,8 @@ with one module (`core/ci_stats.py`), so the three show the same values for the 
   marked "too few runs for a reliable figure (N runs)" (`time_saved.low_confidence`).
   Checked on rdflib's replayed full-suite legs, where nothing was skipped so the saving should
   be 0: baseline minus measured had a median of +0.6% of the baseline and a middle half of
-  -22% to +11% (213 of 301 legs had a baseline; 22 legs measuring 0 left out). So no bias,
+  -22% to +11% (213 of 301 legs had a baseline; 22 legs measuring 0 left out;
+  [method](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/docs/eval-results.md#ci-numbers-time-saved-baseline-bias-check-85)). So no bias,
   but per-leg noise of about +-20%: read small sums and few runs with care. A leg that took longer than
   its baseline saves a negative amount, kept as it is (never clipped to 0), so the sum isn't
   biased up. The run page shows each selective run's baseline the same way.
@@ -636,7 +644,7 @@ The rules, in order, are in [the architecture doc](https://github.com/PramodBasa
 Only runs before the triaged one count, so triaging an old run gives the answer it would have
 got live. `--json` prints the verdicts with their evidence. Exit codes: 0 ok, 1 API error, 2
 usage error, 4 a failure got a `--fail-on` verdict (off by default). 500 failures on rdflib
-take about 0.25 s.
+take 0.22 to 0.24 s.
 
 ## GitHub Action
 
@@ -658,7 +666,7 @@ checkout and never block CI: if the server is unreachable, times out or returns 
   `pull-requests: write` (the comment).
 - **Full history:** check out with `fetch-depth: 0`. `select` fails with a clear message on a
   shallow clone, the only way it fails.
-- **Version:** the examples use `@main`; pin a release tag (`@v0.3.0`) or a commit SHA for
+- **Version:** pin a release tag (the examples use `@v0.4.0`) or a commit SHA for
   reproducible CI. The actions install the CLI from their own checkout, so the CLI's version
   always matches the tag.
 - **Runners:** tested on GitHub-hosted `ubuntu-latest`, `macos-latest` and `windows-latest`
@@ -707,7 +715,7 @@ jobs:
       - run: pip install -r requirements.txt   # your install step
 
       - id: siftwise
-        uses: PramodBasavarajMenasi/siftwise/actions/select@main
+        uses: PramodBasavarajMenasi/siftwise/actions/select@v0.4.0
         with:
           server-url: ${{ secrets.SIFTWISE_URL }}
           token: ${{ secrets.SIFTWISE_TOKEN }}
@@ -726,7 +734,7 @@ jobs:
           fi
 
       - if: always()
-        uses: PramodBasavarajMenasi/siftwise/actions/record@main
+        uses: PramodBasavarajMenasi/siftwise/actions/record@v0.4.0
         with:
           server-url: ${{ secrets.SIFTWISE_URL }}
           token: ${{ secrets.SIFTWISE_TOKEN }}
@@ -757,7 +765,7 @@ jobs:
           fetch-depth: 0
       # ... set up Python and install, as above ...
       - id: siftwise
-        uses: PramodBasavarajMenasi/siftwise/actions/select@main
+        uses: PramodBasavarajMenasi/siftwise/actions/select@v0.4.0
         with:
           server-url: ${{ secrets.SIFTWISE_URL }}
           token: ${{ secrets.SIFTWISE_TOKEN }}
@@ -765,7 +773,7 @@ jobs:
           comment: ${{ strategy.job-index == 0 }}   # one leg comments, or they race
       # ... the Tests step, as above ...
       - if: always()
-        uses: PramodBasavarajMenasi/siftwise/actions/record@main
+        uses: PramodBasavarajMenasi/siftwise/actions/record@v0.4.0
         with:
           server-url: ${{ secrets.SIFTWISE_URL }}
           token: ${{ secrets.SIFTWISE_TOKEN }}
@@ -776,7 +784,7 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: PramodBasavarajMenasi/siftwise/actions/rollup@main
+      - uses: PramodBasavarajMenasi/siftwise/actions/rollup@v0.4.0
         with:
           server-url: ${{ secrets.SIFTWISE_URL }}
           token: ${{ secrets.SIFTWISE_TOKEN }}
@@ -827,7 +835,7 @@ summary's Markdown, as a file). How each verdict is decided:
 the listed verdicts, on any leg:
 
 ```yaml
-      - uses: PramodBasavarajMenasi/siftwise/actions/rollup@main
+      - uses: PramodBasavarajMenasi/siftwise/actions/rollup@v0.4.0
         with:
           server-url: ${{ secrets.SIFTWISE_URL }}
           token: ${{ secrets.SIFTWISE_TOKEN }}
@@ -857,7 +865,7 @@ Two ways to keep known flakes from reading as regressions, both in `record`:
 
 ```yaml
       - if: always()
-        uses: PramodBasavarajMenasi/siftwise/actions/record@main
+        uses: PramodBasavarajMenasi/siftwise/actions/record@v0.4.0
         with:
           server-url: ${{ secrets.SIFTWISE_URL }}
           token: ${{ secrets.SIFTWISE_TOKEN }}
@@ -950,7 +958,7 @@ server checks every failure against that selection:
 
 ```yaml
       - id: siftwise
-        uses: PramodBasavarajMenasi/siftwise/actions/select@main
+        uses: PramodBasavarajMenasi/siftwise/actions/select@v0.4.0
         with:
           server-url: ${{ secrets.SIFTWISE_URL }}
           token: ${{ secrets.SIFTWISE_TOKEN }}
@@ -1083,7 +1091,7 @@ look.
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/PramodBasavarajMenasi/siftwise/v0.3.0/gitlab/siftwise.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/PramodBasavarajMenasi/siftwise/v0.4.0/gitlab/siftwise.gitlab-ci.yml
     integrity: sha256-<base64 SHA-256 of that file>
 
 workflow:  # merge request pipelines for open MRs, branch pipelines otherwise
@@ -1603,7 +1611,7 @@ full numbers: [eval results](https://github.com/PramodBasavarajMenasi/siftwise/b
 |---|---|---|
 | [ipfs/kubo](https://github.com/ipfs/kubo) (Go, ~4,100 tests), measured with the week-2 code | 19 of 19 in failing PRs | 30.7% over 20 main commits replayed as PRs; 0% on recent PRs (all dependency/CI bumps) |
 | [RDFLib/rdflib](https://github.com/RDFLib/rdflib) (Python, ~18,000 tests) | 2,049 of 2,050 in 39 failing PRs; 140 of 141 in selective runs. The miss is a flaky remote-service test | 10.4% on the 10 most recent PRs; 0.6% over 19 main commits |
-| [quantumlib/Cirq](https://github.com/quantumlib/Cirq) (Python monorepo, 9 packages, ~40,000 tests) | not measurable: JUnit only from main, which never failed | 37.9% over 132 merged PRs; 79.8% for `cirq-google`-only PRs, 20.2% for `cirq-core` |
+| [quantumlib/Cirq](https://github.com/quantumlib/Cirq) (Python monorepo, 9 packages, ~30,000-42,000 tests) | not measurable: JUnit only from main, which never failed | 37.9% over 132 merged PRs; 79.8% for `cirq-google`-only PRs, 20.2% for `cirq-core` |
 | [agent-substrate/substrate](https://github.com/agent-substrate/substrate) (Go, ~9,000 tests, 8 days of history) | 2,043 of 2,044 in 72 failing PRs; 38 of 39 in selective runs, with declared rules for its e2e and functional suites (26 of 38 without them, week-3 code) | 5.1% on PR runs and 13.9% over 40 main commits, with both rules (19.5% / 31.7% without rules, week-3 code) |
 
 - **Savings follow package boundaries.** In the Cirq monorepo, a change to one integration
@@ -1614,7 +1622,7 @@ full numbers: [eval results](https://github.com/PramodBasavarajMenasi/siftwise/b
   Plugins a registry names by strings stay linked to every test that reaches the registry:
   formats are chosen at run time (from the content type, the file suffix, or a default), so
   which tests use a plugin can't be seen statically ([#101](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/docs/eval-results.md#string-named-plugins-101-not-narrowed)).
-- **Mutation recall:** bugs planted on the lines real PRs changed were caught by every selection whose full suite catches them: rdflib 26 of 26, Cirq 63 of 63 (13 of 13 in its 5 narrow selections), mobx (Jest, one seeded history run) 40 of 40 (6 of 6 in 3 narrow ones); [details](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/docs/eval-results.md#mutation-based-recall).
+- **Mutation recall:** bugs planted on the lines real PRs changed were caught by every selection whose full suite catches them: rdflib 26 of 26, Cirq 63 of 63 (13 of 13 in its 5 narrow selections), mobx (Jest, one seeded history run) 40 of 40 (6 of 6 in 3 narrow ones), ktlint (Kotlin, one seeded run) 28 of 28 (13 of 13 in 5 narrow ones), moshi (Kotlin and Java, a partial run) 15 of 15 (3 of 3 in 1); [details](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/docs/eval-results.md#mutation-based-recall).
 - **The misses:** substrate's are end-to-end suites that drive a deployed system (no import
   edge reaches them; a declared dependency catches them at the cost of most of the savings)
   and flaky tests. rdflib's one miss, `test_service_with_bound_solutions`, calls a remote
@@ -1644,7 +1652,7 @@ From each project's public docs as of October 2026; corrections welcome.
 
 | | Open source | Self-hosted | Languages | How it selects | Agent/MCP support |
 |---|---|---|---|---|---|
-| **siftwise** | Yes (Apache-2.0) | Yes | Python, Go, JS/TS | file mapping, Go/Python import graphs, failure history | MCP server (select, triage, explain) |
+| **siftwise** | Yes (Apache-2.0) | Yes | Python, Go, JS/TS (Jest), Java and Kotlin (Maven, Gradle) | file mapping, static import graphs, failure history | MCP server (select, triage, explain, untested changes) |
 | [CloudBees Smart Tests](https://docs.cloudbees.com/docs/cloudbees-smart-tests/latest/features/predictive-test-selection) | No | Not stated | Many (runner integrations incl. Python, Go, Java, JS) | LLM analysis of changes + test history | Not documented |
 | [Datadog Test Impact Analysis](https://docs.datadoghq.com/tests/test_impact_analysis/) | No | No (Datadog SaaS) | JS/TS, Java, Python, Go, Swift and more | per-test code coverage | Not documented |
 | [Develocity Predictive Test Selection](https://docs.develocity.ai/current/using-develocity/predictive-test-selection/) | No | Yes (Develocity server) | Gradle and Maven builds | predictive model from past builds | Not documented |
@@ -1683,29 +1691,37 @@ public issue.
   IDs, verdicts and siftwise's own reasons, never raw failure messages.
 - **Stats cover the window only.** Per-test stats use the last `SIFTWISE_STATS_WINDOW_DAYS`
   (90) days before the repo's newest run; older raw results stay, but no longer feed stats.
-- **Limits to know:** merge-queue (`merge_group`), scheduled and manual runs always run the
-  full suite (no diff base); the Action is tested on GitHub-hosted Linux, macOS and Windows
-  runners (not self-hosted ones), and the GitLab
-  template with mocks and one example project on gitlab.com (Free).
+- **Limits to know:** see [Known limits](#known-limits).
 
-## Roadmap
+## Known limits
 
-- **Done (v0.1):** recording and history, test selection with import graphs and safe
-  fallbacks, the GitHub Action, failure triage with verdicts in the PR comment and `fail-on`,
-  the MCP server, the triage eval, [shadow mode](#shadow-mode) with `siftwise report`, miss
-  causes, [flaky handling](#flaky-tests) (`known_flaky`, `rerun-unknown`), performance
-  (batched triage, faster select and ingest), packaging (a light CLI, a server image, the
-  quickstart) and the `v0.1.0` release on PyPI and GHCR.
-- **Done (v0.2):** MCP support for more clients (tested with Claude Code, GitHub Copilot in
-  VS Code, Cursor, Codex CLI and Gemini CLI), `rerun-unknown` for Go, Jest, Maven and Gradle,
-  and GitLab CI support ([changelog](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/CHANGELOG.md)).
-- **Done (v0.3):** [risk order](#risk-order), time budgets, Jest and Java (Maven and Gradle)
-  selection, import depth in the risk order, module build-file scoping for Java, and live
-  dogfooding numbers: every siftwise PR and push to main runs as a shadow run, with a server
-  inside the CI job ([dogfood.yml](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/.github/workflows/dogfood.yml)).
-- **Next (v0.4):** scoping test-fixture build files (today a fixture's `build.gradle.kts` or
-  `tsconfig.json` runs the full suite), and more recall numbers; a demo and the launch
-  write-up.
+- **Recall comes only from shadow runs.** A selective run doesn't run what it skipped, so
+  siftwise can't know what it missed there; [shadow runs](#shadow-mode) run the full suite to
+  measure it. The CI numbers never claim recall from selective runs.
+- **"Linked" is not line coverage.** Selection, triage links and `untested_changes` use file
+  mapping, static import graphs, `[[depends]]` rules and fixture references. A dependency
+  none of them sees (a binary an e2e suite drives, a file read at run time) needs a
+  `[[depends]]` rule, or the test isn't selected for it.
+- **Hub modules keep selections wide.** A package `__init__.py` that imports everything links
+  every module to every test that imports the package. Experimental re-export resolution
+  (`[python] reexports = "resolve"`, off by default) narrowed that little: Cirq's wide
+  selections from 99.5% to 98.6% of the tests at best, rdflib's not at all
+  ([#100](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/docs/eval-results.md#re-export-resolution-100)).
+- **String-named plugins stay wide.** Plugins a registry names by strings (rdflib's
+  `plugin.py`) stay linked to every test that reaches the registry, because formats are
+  chosen at run time ([#101](https://github.com/PramodBasavarajMenasi/siftwise/blob/main/docs/eval-results.md#string-named-plugins-101-not-narrowed)).
+- **JVM builds siftwise can't read run the full suite:** Groovy and Scala sources, Kotlin
+  Multiplatform, modules with kapt or KSP (they generate code), Android builds, and other
+  builds it can't read (non-literal `include`s, custom source directories).
+- **GitLab's select job runs once per pipeline,** before the matrix: no per-leg selection,
+  estimate or budget there (results, verdicts and time saved are still per leg). See
+  [GitLab CI](#gitlab-ci).
+- **No diff base, no selection:** merge-queue (`merge_group`), scheduled and manual runs
+  always run the full suite.
+- **Where it's tested:** the Action on GitHub-hosted `ubuntu-latest`, `macos-latest` and
+  `windows-latest` runners (not self-hosted ones); the GitLab template with mocks and one
+  example project on gitlab.com (Free); the arm64 server image under QEMU emulation, not on
+  arm64 hardware; MCP with the clients marked tested in [Coding agents](#coding-agents-mcp).
 
 ## Contributing
 
