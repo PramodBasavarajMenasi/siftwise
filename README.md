@@ -739,8 +739,9 @@ it once, quoted. `record` uploads `**/junit*.xml` plus everything in the select 
 
 ### Matrix
 
-Each leg records its own `variant` and skips the per-upload stats rollup; one `rollup` job runs
-after every leg:
+Give each leg a `variant` (e.g. `ubuntu-latest-py3.12`), the same value on `select` and
+`record`. Each leg records its results under its own variant and skips the per-upload stats
+rollup; one `rollup` job runs after every leg:
 
 ```yaml
 jobs:
@@ -760,6 +761,7 @@ jobs:
         with:
           server-url: ${{ secrets.SIFTWISE_URL }}
           token: ${{ secrets.SIFTWISE_TOKEN }}
+          variant: ${{ matrix.os }}-py${{ matrix.python }}   # the same value as record's
           comment: ${{ strategy.job-index == 0 }}   # one leg comments, or they race
       # ... the Tests step, as above ...
       - if: always()
@@ -781,6 +783,23 @@ jobs:
 ```
 
 The rollup job needs no checkout: the server already has what each leg recorded.
+
+Without a time budget, `variant` on `select` doesn't change which tests are selected. With one
+(`budget`, sent as `budget_seconds`), the budget is packed using that variant's durations, so
+a leg may fit more or fewer tests. With `variant` set (since 0.4):
+
+- each leg's selection is [recorded](#dashboard) under its own variant, one per leg, instead
+  of one for the whole run;
+- `/select`'s time estimate and a [time budget](#time-budget) use that variant's own tests and
+  durations ([#104](https://github.com/PramodBasavarajMenasi/siftwise/issues/104)), once the
+  server has stats for it;
+- the dashboard's time saved compares each leg with the same variant's full-suite runs, and
+  whether a leg ran the full suite comes from its own selection (legs can differ, e.g. a
+  graph that fails on one OS).
+
+Without it, the run gets one selection for every leg, and estimates mix every variant's
+durations. One row per leg costs storage: a selective row can be tens of KB per leg on a big
+repo (see the Storage note under [Dashboard](#dashboard)).
 
 ### Failure verdicts
 
@@ -1115,21 +1134,36 @@ full suite. Test jobs that use `needs:` must list `siftwise-select` to get its v
 your test job has its own `after_script` or artifact `paths`, add
 `!reference [.siftwise-record, after_script]` and `.siftwise-ci/` to them.
 
-**Matrix:** give each leg a `SIFTWISE_VARIANT`. The template's record step defers the stats
-and the verdicts to `siftwise-rollup`, which runs once after every leg:
+**Matrix:** give each test job a `SIFTWISE_VARIANT`, set in the job (not globally). The
+template's record step defers the stats and the verdicts to `siftwise-rollup`, which runs
+once after every leg. The GitHub matrix above, on GitLab (`OS` picks the runner by
+[tags](https://docs.gitlab.com/ci/yaml/#tags); use your runners' tags):
 
 ```yaml
+siftwise-select:
+  extends: .siftwise-select
+
 test:
   extends: .siftwise-record
-  image: python:$PY
+  image: python:$PY   # Docker runners; a shell runner ignores it
   parallel:
     matrix:
-      - PY: ["3.11", "3.12"]
+      - OS: [linux, macos]
+        PY: ["3.11", "3.12"]
+  tags: [$OS]
   variables:
-    SIFTWISE_VARIANT: py$PY
+    SIFTWISE_VARIANT: $OS-py$PY   # record uploads this leg's results under it
   script:
     - ...   # as above
+
+siftwise-rollup:
+  extends: .siftwise-rollup
 ```
+
+Unlike the Action's, the template's select job runs once per pipeline, before the matrix: its
+selection is recorded once for every leg, and its estimate and budget use every variant's
+durations (without a budget, the selected tests are the same either way). Results, verdicts and the dashboard's time saved
+are still per leg, from each job's `SIFTWISE_VARIANT`.
 
 **Inputs** are the GitHub Action's, as variables: `SIFTWISE_REPO`, `SIFTWISE_BASE_REF`,
 `SIFTWISE_SHADOW`, `SIFTWISE_ORDER`, `SIFTWISE_BUDGET`, `SIFTWISE_COMMENT`, `SIFTWISE_VARIANT`, `SIFTWISE_JUNIT_GLOB`,
