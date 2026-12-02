@@ -14,7 +14,7 @@ def test_the_readme_has_the_quickstart_blocks_in_order() -> None:
 
     assert len(blocks) == 4
     assert "docker compose up -d --wait" in blocks[0]  # the published image
-    assert "uv tool install siftwise " in blocks[1]  # the CLI from PyPI
+    assert "uv tool install --upgrade siftwise " in blocks[1]  # the CLI from PyPI
     assert "siftwise record junit.xml" in blocks[2]
     assert "siftwise select" in blocks[3] and "> selected.sh" in blocks[3]
     # What the README says the selection is, the run checks.
@@ -50,7 +50,8 @@ def test_default_runs_use_this_checkout_not_the_published_release() -> None:
     blocks = rq.from_checkout(rq.blocks(README))
 
     assert "docker compose up -d --build --wait" in blocks[0]
-    assert "uv tool install . " in blocks[1] and "uv tool install siftwise" not in blocks[1]
+    assert "uv tool install --upgrade . " in blocks[1]
+    assert "--upgrade siftwise" not in blocks[1]
     # Nothing else changes.
     assert blocks[2:] == rq.blocks(README)[2:]
     # The local build gets its own name, never the published image's tag.
@@ -62,3 +63,32 @@ def test_a_rewrite_that_no_longer_matches_stops_the_run() -> None:
 
     with pytest.raises(SystemExit, match="docker compose up -d --wait"):
         rq.from_checkout(blocks)
+
+
+def test_bash_gets_a_script_path_with_forward_slashes() -> None:
+    # Bash treats backslashes as escapes: C:\Users\x.sh became C:Usersx.sh (exit 127).
+    assert rq.bash_path(r"C:\Users\me\AppData\Local\Temp\tmp1.sh") == (
+        "C:/Users/me/AppData/Local/Temp/tmp1.sh"
+    )
+    assert rq.bash_path("/tmp/tmp1.sh") == "/tmp/tmp1.sh"  # Linux/macOS: unchanged
+
+
+def test_the_default_bash_is_plain_bash_off_windows() -> None:
+    assert rq.default_bash(windows=False) == "bash"
+
+
+def test_the_default_bash_on_windows_is_git_bash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git = tmp_path / "Git" / "cmd" / "git.exe"
+    bash = tmp_path / "Git" / "bin" / "bash.exe"
+    for path in (git, bash):
+        path.parent.mkdir(parents=True)
+        path.touch()
+    monkeypatch.setattr("shutil.which", lambda name: str(git))
+    monkeypatch.delenv("PROGRAMFILES", raising=False)
+    monkeypatch.delenv("PROGRAMW6432", raising=False)
+    assert rq.default_bash(windows=True) == str(bash)
+
+    bash.unlink()  # no Git Bash anywhere: whatever bash is on PATH
+    assert rq.default_bash(windows=True) == "bash"

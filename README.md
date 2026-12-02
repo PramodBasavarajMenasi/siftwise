@@ -193,7 +193,7 @@ To run the server from your checkout instead (when you change it), add `--build`
 token:
 
 ```sh quickstart
-uv tool install siftwise                # or: pip install siftwise
+uv tool install --upgrade siftwise      # or: pip install -U siftwise
 export SIFTWISE_API_TOKEN=$(sed -n 's/^SIFTWISE_API_TOKEN=//p' .env)
 ```
 
@@ -245,9 +245,11 @@ if it fails, the full suite runs.
 | `pip install 'siftwise[server]'` | plus the API server: `siftwise server start` and `migrate` (FastAPI, SQLAlchemy, Postgres driver) | 50 MB |
 | `pip install 'siftwise[mcp]'` | plus `siftwise mcp`, for [coding agents](#coding-agents-mcp) | 50 MB |
 
-For a command-line tool, `uv tool install siftwise` (or `pipx install siftwise`) gives it its
-own environment; add the extras the same way (`uv tool install 'siftwise[mcp]'`). From a
-checkout: `uv tool install .` (or `".[server]"`, `".[mcp]"`). A command whose extra is missing
+For a command-line tool, `uv tool install --upgrade siftwise` (or `pipx install siftwise`,
+then `pipx upgrade siftwise`) gives it its own environment; `--upgrade` also moves an existing
+install to the latest release, which a plain `uv tool install` leaves as it is. Add the extras
+the same way (`uv tool install --upgrade 'siftwise[mcp]'`). From a checkout:
+`uv tool install .` (or `".[server]"`, `".[mcp]"`). A command whose extra is missing
 exits 2 and prints the install command. `siftwise --version` prints the version.
 
 ### Run the server
@@ -272,7 +274,7 @@ in place of the image name.
   runners and has been tested under QEMU emulation (it starts, migrates an empty database and
   answers `/healthz`), not on arm64 hardware. Under that emulation it
   answered after about 22 seconds, against 4 seconds for amd64 (Docker Desktop, Windows).
-- **Without Docker:** `pip install 'siftwise[server]'`, then `siftwise server start --host
+- **Without Docker:** `pip install -U 'siftwise[server]'`, then `siftwise server start --host
   0.0.0.0` (`siftwise server migrate` applies the migrations alone).
 - **Reaching it from CI:** the quickstart's `docker-compose.yml` publishes the API on
   `127.0.0.1` only (port `SIFTWISE_PORT`, default 8000) and keeps Postgres inside Docker. Put
@@ -1315,7 +1317,7 @@ state: each call computes the change in the agent's checkout, with the same code
 **Install** the CLI with the `mcp` extra ([Install](#install)):
 
 ```sh
-uv tool install 'siftwise[mcp]'  # siftwise lands in ~/.local/bin (Windows: %USERPROFILE%\.local\bin)
+uv tool install --upgrade 'siftwise[mcp]'  # siftwise lands in ~/.local/bin (Windows: %USERPROFILE%\.local\bin)
 uv tool update-shell             # once, if that directory isn't on your PATH; then restart the agent
 uv tool dir --bin                # prints the directory, for a full path in the configs below
 ```
