@@ -3,7 +3,7 @@
 # non-root user. Bases are pinned by digest; Dependabot proposes updates weekly. The build and
 # runtime stages must use the same python image (the venv links to its interpreter).
 
-FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 # --- build: the server extra into /app/.venv, siftwise installed as a wheel (no source tree) ---
 FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS build
