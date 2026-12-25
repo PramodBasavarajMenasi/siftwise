@@ -418,8 +418,10 @@ What each step fixed:
   (`pytest::rdflib.plugins.inference.closure`, ...).
 - **→ lint-only configs (final):** `.pre-commit-config.yaml` and other lint/format-only configs
   no longer force the full suite. Two `pre-commit-ci-update-config` PRs that changed only that
-  file now run one recently failed test (run 287) or nothing (run 999). Run 999 had one
-  failure, now missed: `test_service_with_bound_solutions`, a remote-service test that also failed in 2 earlier unrelated runs. It's flaky, not caused by the change; week-4 flaky
+  file now run one recently failed test (run 287) or nothing (the CI run attempt of `5728a77`,
+  runs 999–1016: its 18 uploads). That attempt had one failure, now missed:
+  `test_service_with_bound_solutions`, in run 1016 (`3.10-ubuntu-latest-extensive-min`) only,
+  with `HTTP Error 503` from DBpedia, a remote-service test that also failed in 2 earlier unrelated runs. It's flaky, not caused by the change; week-4 flaky
   detection should label it rather than count it as a miss.
 
 **Remaining full-suite reasons** (7 failing PR runs): files that no known test reaches. These
@@ -547,7 +549,8 @@ would have claimed.
   the whole system and reach it through no Go import. With one declared rule (as for kubo),
   selective runs catch **36 of 39**, and savings drop: **5.8%** of test time on PR runs and 15.1%
   on main commits, against 19.5% and 31.7% without it. A second rule for `functionaltest`
-  suites brings it to **38 of 39** (5.1% of PR test time skipped). With both rules, the 40
+  suites brings it to **38 of 39** (4.7% of test time skipped over the same 80 PR targets in
+  the v0.4.0 replay of 2026-12-24; the earlier run gave 5.1%). With both rules, the 40
   main commits replayed as PRs: 1,308 of 1,308 caught (33 of 33 in selective runs), **13.9%**
   of test time skipped.
 - **Not an independent-packages monorepo:** one Go module with about 2,000 packages, and PRs
@@ -605,7 +608,7 @@ non-test Go file, now in the same config), re-run on the same 80 PR targets with
 |---|---|---|
 | Caught in selective runs | 36 / 39 | **38 / 39** |
 | Failures caught | 2,041 / 2,044 | **2,043 / 2,044** |
-| Estimated time skipped, all runs | 6.4% | 5.1% |
+| Estimated time skipped, the 72 failing PR runs | 6.4% | 5.2% (5.1% in the earlier run) |
 | Time skipped in selective runs (average) | 23.2% | 18.7% |
 | Full / selective | 60 / 20 | 60 / 20 |
 
@@ -613,7 +616,10 @@ It catches both `TestResumeActor_AteletTransportErrorLeavesActorResuming` failur
 and its `caller_deadline` subtest) at `79a94f1`, a change to `cmd/atecontroller/main.go` and
 `workersync`. The one miss left is `internal/credbundle::TestLoaderConcurrentHandshakes`
 (`dd7d5a3`), a concurrency test with no link to the change. The e2e-only figure is 6.4% here
-against 5.8% in the first run: the selector changed in between, the targets didn't.
+against 5.8% in the Results table because of the denominator: 5.8% is the mean over all 80 PR
+targets, 6.4% the mean over the 72 PR runs with failures (both from the same v0.4.0 replay,
+2026-12-24). Over all 80 targets the e2e + functionaltest figure is 4.7%. The 5.1% of the
+earlier run kept no per-run records, so its denominator can't be checked.
 
 ### Findings
 
