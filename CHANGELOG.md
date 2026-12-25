@@ -6,6 +6,8 @@ All notable changes to siftwise. The format follows
 
 ## [Unreleased]
 
+- docs: corrected two statements in eval-results.md (time-skipped denominators; the rdflib miss is run 1016)
+
 ## [0.4.0] - 2026-12-02
 
 The final feature release: siftwise is feature-complete, and from here on it is maintained for
