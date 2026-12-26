@@ -29,7 +29,7 @@
 
 <p align="center">
   
-  <b>2,049 / 2,050</b> real failures caught replaying rdflib's CI (the miss: a flaky test) · <b><code>/select</code> in ~0.4 s</b> on 18,000 tests · <b>self-hosted</b>, Apache-2.0
+  <b>2,049 / 2,050</b> real failures caught replaying rdflib's CI (the miss: a flaky test) · <b><code>/select</code> in 0.3–1.4 s</b> on rdflib's history · <b>self-hosted</b>, Apache-2.0
 </p>
 
 siftwise is a self-hosted service for teams whose CI is flooded with pull requests, many of

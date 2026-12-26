@@ -27,4 +27,4 @@ tests/fixtures/**/.gradle/
 tests/fixtures/**/.kotlin/
 *.class
 *.jar
-paper-data/
+/paper-data/
