@@ -1821,3 +1821,17 @@ docker run -d --name siftwise-eval-ktlint --memory=5g --network siftwise_default
   --mutants-per-commit 3 --max-commits 12 --time-cap-hours 3'
 # Any repo: the same command with --report prints the summary from the state directory.
 ```
+
+## Paper data (2026-12)
+
+The data behind the siftwise paper, with the date each part was run, is in
+[docs/paper-data/](paper-data/README.md). The replays and the testmon comparison were run
+with siftwise v0.4.0.
+
+- [2-analysis.md](paper-data/2-analysis.md): mutants caught by share of the suite skipped,
+  per-run recall, the 12 substrate misses without rules, and the run that went from full to
+  selective.
+- [5-testmon.md](paper-data/5-testmon.md): siftwise vs pytest-testmon vs the full suite on
+  rdflib.
+- [6-flaky-check.md](paper-data/6-flaky-check.md): the 2 remaining misses, with v0.4.0 triage
+  verdicts and 10 local runs each.
